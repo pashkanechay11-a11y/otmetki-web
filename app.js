@@ -8,7 +8,7 @@ const defaults = () => ({
   ],
   log: {},       // дата -> { id: количество }
   period: [],    // отмеченные дни месячных
-  cfg: { cycle: 28, length: 5, luteal: 14, blur: 18, theme: 'dark', palette: 'violet', notify: false, notifyTime: '09:00', notifyDays: 3 },
+  cfg: { cycle: 28, length: 5, luteal: 14, blur: 18, style: 'glass', theme: 'dark', palette: 'violet', notify: false, notifyTime: '09:00', notifyDays: 3 },
   custom: [],    // свои карточки игры: { mode, type, text }
   people: [],    // дни рождения: { id, name, date, gifts, secret }
   self: {},      // даты двоих: ключ (uid | 'local' | 'partner') -> { date }
@@ -79,18 +79,21 @@ const PALETTES = {
   blue: ['Сине-чёрный', '#1e6bff', '#111111', '#04060d'],
   green: ['Зелёно-чёрный', '#00b864', '#111111', '#040906']
 };
+const STYLES = { glass: 'Жидкое стекло', flat: 'Простой' };
 const THEMES = { light: 'Светлая', dark: 'Тёмная', system: 'Как на телефоне' };
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 function applyTheme() {
   const cfg = state.cfg;
   if (!PALETTES[cfg.palette]) cfg.palette = 'violet';
   if (!THEMES[cfg.theme]) cfg.theme = 'dark';
+  if (!STYLES[cfg.style]) cfg.style = 'glass';
   // в приложении тему телефона сообщает Android, в браузере — media-запрос
   const systemDark = window.Android && Android.systemDark ? Android.systemDark() : media.matches;
   const dark = cfg.theme === 'system' ? systemDark : cfg.theme === 'dark';
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.documentElement.dataset.palette = cfg.palette;
-  if (window.Android && Android.setBars) Android.setBars(dark, dark ? PALETTES[cfg.palette][3] : '#f4f0fb');
+  document.documentElement.dataset.style = cfg.style;
+  if (window.Android && Android.setBars) Android.setBars(dark, dark ? PALETTES[cfg.palette][3] : cfg.style === 'flat' ? '#f2f2f6' : '#f4f0fb');
 }
 window.systemThemeChanged = () => applyTheme();
 media.addEventListener('change', () => applyTheme());
@@ -303,6 +306,7 @@ function renderSettings() {
     <button class="glass card opener" data-act="syncOpen"><span class="ico">💞</span>
       <span class="grow"><strong>Пара и синхронизация</strong><small id="syncStatus">${esc(Sync.statusText())}</small></span><b>›</b></button>
     <div class="glass card"><h2>Оформление</h2>
+      <div class="seg" style="margin-bottom:10px">${Object.entries(STYLES).map(([k, n]) => `<button class="btn ${state.cfg.style === k ? 'primary' : ''}" data-act="style" data-value="${k}">${n}</button>`).join('')}</div>
       <div class="seg three">${Object.entries(THEMES).map(([k, n]) => `<button class="btn ${state.cfg.theme === k ? 'primary' : ''}" data-act="theme" data-value="${k}">${n}</button>`).join('')}</div>
       <div class="swatches">${Object.entries(PALETTES).map(([k, p]) => `<button class="${state.cfg.palette === k ? 'sel' : ''}" data-act="palette" data-value="${k}"><i style="--x:${p[1]};--y:${p[2]}"></i>${p[0]}</button>`).join('')}</div></div>
     ${cycleOpen ? `<div class="glass card"><h2>Цикл</h2>
@@ -311,7 +315,7 @@ function renderSettings() {
       <button class="btn primary wide" data-act="closeCycle">Готово</button></div>`
     : `<button class="glass card opener" data-act="openCycle"><span class="ico">🩸</span>
       <span class="grow"><strong>Настройки цикла</strong><small>Нажмите, чтобы изменить</small></span><b>›</b></button>`}
-    <div class="glass card"><h2>Стекло</h2>${slider('blur', 'Размытие панели и окон', 0, 30, 'px')}</div>
+    <div class="glass card"><h2>Стекло</h2>${slider('blur', 'Размытие панели и окон (для стекла)', 0, 30, 'px')}</div>
     <div class="glass card"><h2>Мои отметки</h2>
       ${state.activities.map(a => `<div class="row entry"><i class="dot" style="--c:${a.color}"></i><span class="grow">${esc(a.icon)} ${esc(a.name)}</span>
         <button class="del" aria-label="Удалить" data-act="remove" data-id="${a.id}">✕</button></div>`).join('')}
@@ -368,6 +372,7 @@ function render() {
   $('#subtitle').textContent = new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
   Object.keys(names).forEach(n => $('#page-' + n).hidden = n !== tab);
   $('.pill').style.transform = `translateX(${Object.keys(names).indexOf(tab) * 100}%)`;
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   document.documentElement.style.setProperty('--blur', state.cfg.blur + 'px');
   ({ moments: renderMoments, calendar: renderCalendar, dates: renderDates, games: renderGames, settings: renderSettings })[tab]();
 }
@@ -651,6 +656,7 @@ const actions = {
   closeGame: () => { gameOpen = false; render(); pour(false); },
   openCycle: () => { cycleOpen = true; render(); },
   closeCycle: () => { cycleOpen = false; render(); },
+  style: b => { state.cfg.style = b.dataset.value; applyTheme(); save(); render(); },
   theme: b => { state.cfg.theme = b.dataset.value; applyTheme(); save(); render(); },
   palette: b => { state.cfg.palette = b.dataset.value; applyTheme(); save(); render(); },
   mark: b => { change(markDate, b.dataset.id, 1); toast('Отмечено ✓'); },

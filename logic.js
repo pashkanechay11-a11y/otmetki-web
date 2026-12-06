@@ -57,6 +57,15 @@
     res.nextOvulation = [...res.ovulation].sort().find(d => toNum(d) >= t) || null;
     return res;
   }
-  root.Cycle = { toNum, toStr, periods, forecast };
+  const leap = y => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  // Ближайший день рождения (сегодня тоже считается). Год 1900 = «год неизвестен».
+  function nextBirthday(date, today) {
+    const [y, m, d] = date.split('-').map(Number), t = toNum(today), ty = Number(today.slice(0, 4));
+    const at = yr => toNum(`${yr}-${String(m).padStart(2, '0')}-${String(m === 2 && d === 29 && !leap(yr) ? 28 : d).padStart(2, '0')}`);
+    let n = at(ty); if (n < t) n = at(ty + 1);
+    const year = Number(toStr(n).slice(0, 4));
+    return { date: toStr(n), days: n - t, age: y > 1900 ? year - y : null };
+  }
+  root.Cycle = { toNum, toStr, periods, forecast, nextBirthday };
   if (typeof module !== 'undefined') module.exports = root.Cycle;
 })(typeof window !== 'undefined' ? window : globalThis);

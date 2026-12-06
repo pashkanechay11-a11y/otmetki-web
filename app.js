@@ -8,10 +8,52 @@ const defaults = () => ({
   ],
   log: {},       // дата -> { id: количество }
   period: [],    // отмеченные дни месячных
-  cfg: { cycle: 28, length: 5, luteal: 14, blur: 18, theme: 'dark', palette: 'violet' },
-  custom: []     // свои карточки игры: { mode, type, text }
+  cfg: { cycle: 28, length: 5, luteal: 14, blur: 18, theme: 'dark', palette: 'violet', notify: false, notifyTime: '09:00', notifyDays: 3 },
+  custom: [],    // свои карточки игры: { mode, type, text }
+  people: [],    // дни рождения: { id, name, date, gifts, secret }
+  self: {},      // даты двоих: ключ (uid | 'local' | 'partner') -> { date }
+  wishes: [],    // вишлист: { id, by, title, price, url, note, imgs }
+  reserved: {}   // «подарю» — только на этом устройстве
 });
 
+const okDate = s => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s);
+const safeUrl = u => { u = String(u || '').trim().slice(0, 500); return /^https?:\/\/[^\s]+$/i.test(u) ? u : ''; };
+function cleanPerson(p) {
+  return p && /^\w+$/.test(p.id) && typeof p.name === 'string' && okDate(p.date)
+    ? { id: p.id, name: p.name.slice(0, 60), date: p.date, gifts: String(p.gifts || '').slice(0, 1000), secret: !!p.secret } : null;
+}
+function cleanWish(w) {
+  return w && /^\w+$/.test(w.id) && typeof w.title === 'string'
+    ? { id: w.id, by: /^\w+$/.test(w.by) ? w.by : 'local', title: w.title.slice(0, 120), price: String(w.price || '').slice(0, 30), url: safeUrl(w.url),
+        note: String(w.note || '').slice(0, 500), imgs: Array.isArray(w.imgs) ? w.imgs.filter(x => /^\w+$/.test(x)).slice(0, 4) : [] } : null;
+}
+function cleanSelf(s) {
+  const out = {};
+  if (s && typeof s === 'object') Object.keys(s).forEach(k => { if (/^\w+$/.test(k) && s[k] && okDate(s[k].date)) out[k] = { date: s[k].date }; });
+  return out;
+}
+// фото лежат в IndexedDB (в localStorage они не помещаются)
+const IMG = {
+  ok: false, db: null, cache: new Map(),
+  load() {
+    return new Promise(res => {
+      const done = () => res(); setTimeout(done, 3000);
+      try {
+        const rq = indexedDB.open('nm-img', 1);
+        rq.onupgradeneeded = () => rq.result.createObjectStore('i');
+        rq.onerror = rq.onblocked = done;
+        rq.onsuccess = () => {
+          this.db = rq.result;
+          const c = this.db.transaction('i').objectStore('i').openCursor();
+          c.onerror = done;
+          c.onsuccess = () => { const cur = c.result; if (cur) { this.cache.set(cur.key, cur.value); cur.continue(); } else { this.ok = true; done(); } };
+        };
+      } catch (e) { done(); }
+    });
+  },
+  set(id, url) { this.cache.set(id, url); if (this.ok) try { this.db.transaction('i', 'readwrite').objectStore('i').put(url, id); } catch (e) { /* пусто */ } },
+  del(id) { this.cache.delete(id); if (this.ok) try { this.db.transaction('i', 'readwrite').objectStore('i').delete(id); } catch (e) { /* пусто */ } }
+};
 function normalize(d) {
   const base = defaults();
   if (!d || typeof d !== 'object') return base;
@@ -19,7 +61,11 @@ function normalize(d) {
     activities: Array.isArray(d.activities) ? d.activities : base.activities,
     log: d.log || {}, period: Array.isArray(d.period) ? d.period : [],
     cfg: Object.assign(base.cfg, d.cfg),
-    custom: Array.isArray(d.custom) ? d.custom.filter(c => c && CARDS[c.mode] && CARDS[c.mode][c.type] && typeof c.text === 'string') : []
+    custom: Array.isArray(d.custom) ? d.custom.filter(c => c && CARDS[c.mode] && CARDS[c.mode][c.type] && typeof c.text === 'string') : [],
+    people: Array.isArray(d.people) ? d.people.map(cleanPerson).filter(Boolean) : [],
+    self: cleanSelf(d.self),
+    wishes: Array.isArray(d.wishes) ? d.wishes.map(cleanWish).filter(Boolean) : [],
+    reserved: d.reserved && typeof d.reserved === 'object' ? d.reserved : {}
   };
 }
 let state;
@@ -63,7 +109,7 @@ let view = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 function persist() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); }
   catch (e) { toast('Не удалось сохранить данные'); }
-  updateWidgets();
+  updateWidgets(); updateReminders();
 }
 function save() { persist(); Sync.touch(); }
 
@@ -78,12 +124,18 @@ function syncItems() {
   Object.keys(state.log).forEach(d => m['log_' + d] = jstr(state.log[d]));
   state.period.forEach(d => m['per_' + d] = '1');
   state.custom.forEach(c => m['card_' + cardId(c)] = jstr({ mode: c.mode, type: c.type, text: c.text }));
+  state.people.filter(p => !p.secret).forEach(p => m['ppl_' + p.id] = jstr({ name: p.name, date: p.date, gifts: p.gifts }));
+  Object.keys(state.self).forEach(k => m['self_' + k] = jstr({ date: state.self[k].date }));
+  state.wishes.forEach(w => m['wish_' + w.id] = jstr({ by: w.by, title: w.title, price: w.price, url: w.url, note: w.note, imgs: w.imgs }));
+  if (IMG.ok) IMG.cache.forEach((v, k) => { if (state.wishes.some(w => w.imgs.includes(k))) m['img_' + k] = v; });
   m.cfg = jstr({ cycle: state.cfg.cycle, length: state.cfg.length, luteal: state.cfg.luteal });
   return m;
 }
 function applyRemote(id, val) {
   const kind = id.split('_')[0], key = id.slice(kind.length + 1);
-  let v = null; try { v = val === null ? null : JSON.parse(val); } catch (e) { return; }
+  let v = null;
+  if (kind === 'img') v = val;          // фото — это строка data:, а не JSON
+  else try { v = val === null ? null : JSON.parse(val); } catch (e) { return; }
   if (kind === 'act') {
     if (!/^\w+$/.test(key)) return;
     state.activities = state.activities.filter(a => a.id !== key);
@@ -100,6 +152,19 @@ function applyRemote(id, val) {
   } else if (kind === 'card') {
     state.custom = state.custom.filter(c => cardId(c) !== key);
     if (v && CARDS[v.mode] && CARDS[v.mode][v.type] && typeof v.text === 'string') state.custom.push({ mode: v.mode, type: v.type, text: v.text.slice(0, 200) });
+  } else if (kind === 'ppl' && /^\w+$/.test(key)) {
+    const old = state.people.find(p => p.id === key);
+    state.people = state.people.filter(p => p.id !== key);
+    const p = v && cleanPerson({ id: key, name: v.name, date: v.date, gifts: v.gifts, secret: false });
+    if (p) state.people.push(p); else if (old && old.secret && v === null) state.people.push(old);
+  } else if (kind === 'self' && /^\w+$/.test(key)) {
+    if (v && okDate(v.date)) state.self[key] = { date: v.date }; else delete state.self[key];
+  } else if (kind === 'wish' && /^\w+$/.test(key)) {
+    state.wishes = state.wishes.filter(w => w.id !== key);
+    const w = v && cleanWish({ id: key, by: v.by, title: v.title, price: v.price, url: v.url, note: v.note, imgs: v.imgs });
+    if (w) state.wishes.push(w);
+  } else if (kind === 'img' && /^\w+$/.test(key)) {
+    if (typeof v === 'string' && v.length < 600000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(v)) IMG.set(key, v); else IMG.del(key);
   } else if (kind === 'cfg' && v) {
     const clamp = (x, a, b, d) => Number.isFinite(Number(x)) ? Math.min(b, Math.max(a, Number(x))) : d;
     state.cfg.cycle = clamp(v.cycle, 21, 45, 28); state.cfg.length = clamp(v.length, 2, 10, 5); state.cfg.luteal = clamp(v.luteal, 10, 16, 14);
@@ -296,7 +361,7 @@ function renderGames() {
       <button class="btn wide" data-act="newCard">➕ Добавить карточку</button></div>`;
 }
 
-const TABS = { moments: 'Моменты', calendar: 'Календарь', games: 'Игры', settings: 'Настройки' };
+const TABS = { moments: 'Моменты', calendar: 'Календарь', dates: 'Даты', games: 'Игры', settings: 'Настройки' };
 function render() {
   const names = TABS;
   $('#title').textContent = names[tab];
@@ -304,7 +369,7 @@ function render() {
   Object.keys(names).forEach(n => $('#page-' + n).hidden = n !== tab);
   $('.pill').style.transform = `translateX(${Object.keys(names).indexOf(tab) * 100}%)`;
   document.documentElement.style.setProperty('--blur', state.cfg.blur + 'px');
-  ({ moments: renderMoments, calendar: renderCalendar, games: renderGames, settings: renderSettings })[tab]();
+  ({ moments: renderMoments, calendar: renderCalendar, dates: renderDates, games: renderGames, settings: renderSettings })[tab]();
 }
 
 function openSheet(html) { $('#sheet').innerHTML = html; $('#sheet').hidden = $('#shade').hidden = false; }
@@ -334,6 +399,137 @@ function syncSheet() {
     <button class="btn wide" data-act="syncLeave">Выйти из пары</button>
     <button class="btn wide" data-act="syncLogout">Выйти из аккаунта</button>`);
 }
+// ===== Даты: дни рождения, подарки, вишлист =====
+let datesView = null, draft = null, editing = null;
+const myKey = () => Sync.info().uid || 'local';
+function migrateLocal(uid) {
+  if (!uid) return;
+  state.wishes.forEach(w => { if (w.by === 'local') w.by = uid; });
+  if (state.self.local && !state.self[uid]) state.self[uid] = state.self.local;
+  delete state.self.local; save();
+}
+function parseDay(s) {
+  const m = /^\s*(\d{1,2})[.,\/\- ](\d{1,2})(?:[.,\/\- ](\d{4}))?\s*$/.exec(String(s));
+  if (!m) return null;
+  const d = +m[1], mo = +m[2], y = m[3] ? +m[3] : 1900;
+  if (y < 1900 || y > 2100) return null;
+  const chk = new Date(Date.UTC(m[3] ? y : 2000, mo - 1, d));
+  return chk.getUTCMonth() === mo - 1 && chk.getUTCDate() === d ? `${y}-${pad(mo)}-${pad(d)}` : null;
+}
+const fmtDay = s => { const [y, m, d] = s.split('-'); return `${d}.${m}` + (y === '1900' ? '' : '.' + y); };
+const when = days => days === 0 ? 'сегодня 🎉' : days === 1 ? 'завтра' : 'через ' + days + ' дн.';
+function selfEntries() {
+  const mk = myKey(), other = Object.keys(state.self).find(k => k !== mk && k !== 'local' && k !== 'partner');
+  return { me: state.self[mk] || state.self.local, partner: other ? state.self[other] : state.self.partner, locked: !!other };
+}
+function birthdays() {
+  const { me, partner } = selfEntries(), list = [];
+  if (me) list.push({ name: 'Я', date: me.date, kind: 'me' });
+  if (partner) list.push({ name: 'Партнёр', date: partner.date, kind: 'partner' });
+  state.people.forEach(p => list.push({ name: p.name, date: p.date, kind: 'person', id: p.id, gifts: p.gifts, secret: p.secret }));
+  return list.map(b => Object.assign(b, { next: Cycle.nextBirthday(b.date, today()) })).sort((a, b) => a.next.days - b.next.days);
+}
+function buildReminders() {
+  const c = state.cfg;
+  if (!c.notify || !/^\d\d:\d\d$/.test(c.notifyTime)) return [];
+  const [hh, mm] = c.notifyTime.split(':').map(Number), out = [];
+  birthdays().forEach(b => {
+    let from = today();
+    for (let k = 0; k < 2; k++) {      // два ближайших года, чтобы напоминания жили и без открытия приложения
+      const n = Cycle.nextBirthday(b.date, from);
+      from = Cycle.toStr(Cycle.toNum(n.date) + 1);
+      [0, c.notifyDays].filter((x, i, a) => a.indexOf(x) === i).forEach(off => {
+        const dt = parse(n.date); dt.setDate(dt.getDate() - off); dt.setHours(hh, mm, 0, 0);
+        if (dt.getTime() <= Date.now()) return;
+        const idea = b.gifts ? ' Идея подарка: ' + b.gifts.slice(0, 80) : '';
+        out.push({ when: dt.getTime(),
+          title: off === 0 ? '🎂 Сегодня день рождения: ' + b.name : '🎁 ' + when(off).replace('через', 'Через') + ' день рождения: ' + b.name,
+          text: (n.age ? 'Исполняется ' + n.age + '.' : '') + idea });
+      });
+    }
+  });
+  return out.sort((a, b) => a.when - b.when).slice(0, 60);
+}
+let remTimer;
+function updateReminders() {
+  if (!(window.Android && Android.setReminders)) return;
+  clearTimeout(remTimer); remTimer = setTimeout(() => Android.setReminders(JSON.stringify(buildReminders())), 400);
+}
+const money = p => esc(p);
+function renderDates() {
+  if (datesView) return renderWishes();
+  const list = birthdays(), { me, partner, locked } = selfEntries(), mk = myKey();
+  const mine = state.wishes.filter(w => w.by === mk || w.by === 'local').length, theirs = state.wishes.length - mine;
+  const row = (b, act) => `<button class="row entry rowbtn" ${act}><i class="dot" style="--c:${b.secret ? '#ffb15c' : '#ff5fa2'}"></i>
+    <span class="grow"><strong>${esc(b.name)}</strong> · ${fmtDay(b.date)}${b.next.age ? ' · исполнится ' + b.next.age : ''}
+    ${b.gifts ? `<small class="muted" style="display:block">🎁 ${esc(b.gifts.slice(0, 70))}${b.gifts.length > 70 ? '…' : ''}</small>` : ''}</span>
+    <span class="muted">${when(b.next.days)}</span></button>`;
+  $('#page-dates').innerHTML = `
+    <button class="glass card opener" data-act="remOpen"><span class="ico">🔔</span>
+      <span class="grow"><strong>Напоминания</strong><small>${state.cfg.notify ? 'Включены · ' + state.cfg.notifyTime + (state.cfg.notifyDays ? ', за ' + state.cfg.notifyDays + ' дн.' : '') : 'Выключены'}</small></span><b>›</b></button>
+    <div class="glass card"><h2>Ближайшие</h2>${list.length ? list.slice(0, 3).map(b => row(b, 'data-act="' + (b.kind === 'person' ? 'personEdit' : 'selfEdit') + '" data-id="' + (b.id || '') + '" data-who="' + b.kind + '"')).join('') : '<p class="muted">Пока нет дат. Добавьте ниже.</p>'}</div>
+    <div class="glass card"><h2>Мы</h2>
+      <button class="row entry rowbtn" data-act="selfEdit" data-who="me"><span class="grow">🎂 Мой день рождения</span><span class="muted">${me ? fmtDay(me.date) : 'указать'}</span></button>
+      <button class="row entry rowbtn" data-act="selfEdit" data-who="partner"><span class="grow">💞 День рождения партнёра</span><span class="muted">${partner ? fmtDay(partner.date) : 'указать'}${locked ? ' 🔒' : ''}</span></button></div>
+    <div class="grid">
+      <button class="glass tile" style="--c:#ff5fa2" data-act="wishOpen" data-who="mine"><span class="ico">🎁</span><strong>Мой вишлист</strong><small>желаний: ${mine}</small></button>
+      <button class="glass tile" style="--c:#5cc8ff" data-act="wishOpen" data-who="partner"><span class="ico">💝</span><strong>Вишлист партнёра</strong><small>желаний: ${theirs}</small></button></div>
+    <div class="glass card"><h2>Дни рождения</h2>
+      ${state.people.length ? birthdays().filter(b => b.kind === 'person').map(b => row(b, 'data-act="personEdit" data-id="' + b.id + '"')).join('') : '<p class="muted">Друзья, родные, коллеги: имя, дата и идеи подарков.</p>'}
+      <button class="btn wide" data-act="personNew">➕ Добавить человека</button></div>`;
+}
+function wishCard(w, mineView) {
+  const imgs = (w.imgs || []).map(id => IMG.cache.get(id)).filter(Boolean);
+  return `<div class="glass card wish">
+    <div class="row"><strong class="grow">${esc(w.title)}</strong>${w.price ? `<b>${money(w.price)}</b>` : ''}</div>
+    ${imgs.length ? `<div class="thumbs">${(w.imgs || []).map(id => IMG.cache.get(id) ? `<img src="${IMG.cache.get(id)}" alt="" data-act="imgView" data-img="${id}">` : '').join('')}</div>` : (w.imgs || []).length ? '<p class="muted">Фото загружаются…</p>' : ''}
+    ${w.note ? `<p class="muted" style="margin-top:8px">${esc(w.note)}</p>` : ''}
+    <div class="row" style="margin-top:10px">${w.url ? `<a class="btn" href="${esc(w.url)}" target="_blank" rel="noopener noreferrer">🔗 Ссылка</a>` : ''}
+      <span class="grow"></span>
+      ${mineView ? `<button class="btn" data-act="wishEdit" data-id="${w.id}">Изменить</button>`
+        : `<button class="btn ${state.reserved[w.id] ? 'on' : ''}" data-act="reserve" data-id="${w.id}">${state.reserved[w.id] ? '✓ Подарю' : 'Подарю'}</button>`}</div></div>`;
+}
+function renderWishes() {
+  const mk = myKey(), mineView = datesView === 'mine';
+  const ws = state.wishes.filter(w => (w.by === mk || w.by === 'local') === mineView);
+  $('#page-dates').innerHTML = `
+    <div class="row head"><button class="btn round" data-act="wishBack" aria-label="Назад">‹</button><h2 class="grow">${mineView ? 'Мой вишлист' : 'Вишлист партнёра'}</h2></div>
+    ${mineView ? '<button class="btn primary wide" style="margin:0 0 14px" data-act="wishNew">➕ Добавить желание</button>' : '<p class="muted" style="margin:0 4px 14px">Отметка «Подарю» видна только вам.</p>'}
+    ${ws.length ? ws.map(w => wishCard(w, mineView)).join('') : `<div class="glass card"><p class="muted">${mineView ? 'Пока пусто. Добавьте то, что хочется получить.' : 'Партнёр ещё ничего не добавил. Когда он добавит, список появится здесь.'}</p></div>`}`;
+}
+function sheetBtns(del) {
+  return `${del ? `<button class="btn wide" data-act="${del}">Удалить</button>` : ''}<button class="btn wide" data-act="close">Отмена</button>`;
+}
+function thumbsHtml() {
+  return draft.imgs.map(id => `<span class="thumb"><img src="${draft.pending.get(id) || IMG.cache.get(id) || ''}" alt=""><button class="x" data-act="wishImgRm" data-img="${id}" aria-label="Убрать">✕</button></span>`).join('');
+}
+function readImage(file) {
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onerror = () => rej(new Error('Не удалось прочитать файл'));
+    fr.onload = () => {
+      const im = new Image();
+      im.onerror = () => rej(new Error('Не удалось открыть фото'));
+      im.onload = () => {
+        const k = Math.min(1, 900 / Math.max(im.width, im.height)), c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        res(c.toDataURL('image/jpeg', .72));
+      };
+      im.src = fr.result;
+    };
+    fr.readAsDataURL(file);
+  });
+}
+async function addFiles(files) {
+  if (!IMG.ok) return toast('Фото недоступны в этом режиме браузера');
+  for (const f of Array.from(files)) {
+    if (draft.imgs.length >= 4) { toast('Не больше 4 фото'); break; }
+    try { const id = 'i' + Date.now() + Math.random().toString(36).slice(2, 6); draft.pending.set(id, await readImage(f)); draft.imgs.push(id); }
+    catch (e) { toast(e.message); }
+  }
+  const el = $('#thumbs'); if (el) el.innerHTML = thumbsHtml();
+}
 let working = false;
 async function guard(fn) {
   if (working) return toast('Подождите…');
@@ -342,10 +538,103 @@ async function guard(fn) {
 }
 const actions = {
   syncOpen: () => openSheet(syncSheet()),
+  remOpen: () => {
+    openSheet(`<h2>Напоминания</h2>
+      ${window.Android ? '' : '<p class="muted">На iPhone приложение не может присылать уведомления: ближайшие даты видны на этой вкладке. Уведомления работают в Android-версии.</p>'}
+      <button class="btn wide ${state.cfg.notify ? 'on' : ''}" data-act="remToggle">${state.cfg.notify ? '🔔 Включены' : '🔕 Выключены. Включить'}</button>
+      <div class="slider"><label for="notifyTime"><span>Время уведомления</span></label>
+        <input type="time" id="notifyTime" value="${esc(state.cfg.notifyTime)}"></div>
+      ${slider('notifyDays', 'Напоминать заранее', 0, 14, 'дн.')}
+      <p class="muted">Уведомление придёт и за указанное число дней, и в сам день. При 0 — только в день рождения.</p>
+      <button class="btn primary wide" data-act="close">Готово</button>`);
+    document.querySelectorAll('#sheet input[type=range]').forEach(fill);
+  },
+  remToggle: () => {
+    state.cfg.notify = !state.cfg.notify;
+    if (state.cfg.notify && window.Android && Android.requestNotifications) Android.requestNotifications();
+    save(); actions.remOpen(); render();
+  },
+  selfEdit: b => {
+    const who = b.dataset.who; if (who === 'person') return actions.personEdit(b);
+    const { me, partner, locked } = selfEntries();
+    if (who === 'partner' && locked) return toast('Партнёр указывает свою дату сам');
+    editing = { who };
+    const cur = who === 'me' ? me : partner;
+    openSheet(`<h2>${who === 'me' ? 'Мой день рождения' : 'День рождения партнёра'}</h2>
+      <input type="text" id="dayInput" inputmode="numeric" placeholder="ДД.ММ.ГГГГ или ДД.ММ" value="${cur ? fmtDay(cur.date) : ''}">
+      <p class="muted" style="margin-top:8px">Год можно не указывать, тогда возраст не показывается.</p>
+      <button class="btn primary wide" data-act="selfSave">Сохранить</button>${sheetBtns(cur ? 'selfDel' : '')}`);
+  },
+  selfSave: () => {
+    const d = parseDay($('#dayInput').value); if (!d) return toast('Дата в формате ДД.ММ.ГГГГ');
+    const key = editing.who === 'me' ? myKey() : 'partner';
+    state.self[key] = { date: d }; if (key === myKey() && key !== 'local') delete state.self.local;
+    save(); closeSheet(); render();
+  },
+  selfDel: () => {
+    const key = editing.who === 'me' ? myKey() : 'partner';
+    delete state.self[key]; if (editing.who === 'me') delete state.self.local; save(); closeSheet(); render();
+  },
+  personNew: () => { editing = null; actions.personForm({ name: '', date: '', gifts: '', secret: false }); },
+  personEdit: b => {
+    const p = state.people.find(x => x.id === b.dataset.id); if (!p) return;
+    editing = p.id; actions.personForm({ name: p.name, date: fmtDay(p.date), gifts: p.gifts, secret: p.secret });
+  },
+  personForm: p => openSheet(`<h2>${editing ? 'Изменить' : 'Новый человек'}</h2>
+    <input type="text" id="pName" maxlength="60" placeholder="Имя" value="${esc(p.name)}">
+    <input type="text" id="dayInput" inputmode="numeric" placeholder="Дата: ДД.ММ.ГГГГ или ДД.ММ" value="${esc(p.date)}" style="margin-top:10px">
+    <textarea id="pGifts" maxlength="1000" placeholder="Что подарить: идеи, размеры, что нравится" style="height:110px;font-size:14px">${esc(p.gifts)}</textarea>
+    <label class="check"><input type="checkbox" id="pSecret" ${p.secret ? 'checked' : ''}> Не показывать партнёру (запись останется только на этом устройстве)</label>
+    <button class="btn primary wide" data-act="personSave">Сохранить</button>${sheetBtns(editing ? 'personDel' : '')}`),
+  personSave: () => {
+    const name = $('#pName').value.trim(), d = parseDay($('#dayInput').value);
+    if (!name) return toast('Введите имя'); if (!d) return toast('Дата в формате ДД.ММ.ГГГГ');
+    const p = { id: editing || 'p' + Date.now() + Math.random().toString(36).slice(2, 5), name, date: d, gifts: $('#pGifts').value.trim(), secret: $('#pSecret').checked };
+    state.people = state.people.filter(x => x.id !== p.id); state.people.push(p);
+    save(); closeSheet(); render();
+  },
+  personDel: b => {
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Точно удалить? Нажмите ещё раз'; return; }
+    state.people = state.people.filter(x => x.id !== editing); save(); closeSheet(); render();
+  },
+  wishOpen: b => { datesView = b.dataset.who; render(); pour(true); },
+  wishBack: () => { datesView = null; render(); pour(false); },
+  wishNew: () => { draft = { id: null, imgs: [], pending: new Map(), orig: [] }; actions.wishForm({ title: '', price: '', url: '', note: '' }); },
+  wishEdit: b => {
+    const w = state.wishes.find(x => x.id === b.dataset.id); if (!w) return;
+    draft = { id: w.id, imgs: w.imgs.slice(), pending: new Map(), orig: w.imgs.slice() }; actions.wishForm(w);
+  },
+  wishForm: w => openSheet(`<h2>${draft.id ? 'Изменить желание' : 'Новое желание'}</h2>
+    <input type="text" id="wTitle" maxlength="120" placeholder="Что хочется" value="${esc(w.title)}">
+    <input type="text" id="wPrice" maxlength="30" placeholder="Цена, например 4 500 ₽" value="${esc(w.price)}" style="margin-top:10px">
+    <input type="text" id="wUrl" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="Ссылка на товар" value="${esc(w.url)}" style="margin-top:10px">
+    <textarea id="wNote" maxlength="500" placeholder="Пометки: размер, цвет, где лучше купить" style="height:90px;font-size:14px">${esc(w.note)}</textarea>
+    <div class="thumbs" id="thumbs" style="margin-top:12px">${thumbsHtml()}</div>
+    <label class="btn wide filebtn">📷 Добавить фото<input type="file" id="wishFiles" accept="image/*" multiple hidden></label>
+    <button class="btn primary wide" data-act="wishSave">Сохранить</button>${sheetBtns(draft.id ? 'wishDel' : '')}`),
+  wishImgRm: b => { draft.imgs = draft.imgs.filter(x => x !== b.dataset.img); draft.pending.delete(b.dataset.img); $('#thumbs').innerHTML = thumbsHtml(); },
+  wishSave: () => {
+    const title = $('#wTitle').value.trim(); if (!title) return toast('Введите, что хочется');
+    let url = $('#wUrl').value.trim(); if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
+    if (url && !safeUrl(url)) return toast('Ссылка выглядит неверно');
+    draft.pending.forEach((v, id) => { if (draft.imgs.includes(id)) IMG.set(id, v); });
+    draft.orig.filter(id => !draft.imgs.includes(id)).forEach(id => IMG.del(id));
+    const w = { id: draft.id || 'w' + Date.now() + Math.random().toString(36).slice(2, 5), by: myKey(), title, price: $('#wPrice').value.trim(), url, note: $('#wNote').value.trim(), imgs: draft.imgs.slice() };
+    state.wishes = state.wishes.filter(x => x.id !== w.id); state.wishes.push(w);
+    save(); closeSheet(); render();
+  },
+  wishDel: b => {
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Точно удалить? Нажмите ещё раз'; return; }
+    draft.orig.forEach(id => IMG.del(id));
+    state.wishes = state.wishes.filter(x => x.id !== draft.id); delete state.reserved[draft.id]; save(); closeSheet(); render();
+  },
+  reserve: b => { const id = b.dataset.id; if (state.reserved[id]) delete state.reserved[id]; else state.reserved[id] = true; persist(); render(); },
+  imgView: b => openSheet(`<img src="${IMG.cache.get(b.dataset.img) || ''}" alt="" style="width:100%;border-radius:18px"><button class="btn wide" data-act="close">Закрыть</button>`),
   authGo: b => guard(async () => {
     const e = $('#syEmail').value.trim(), p = $('#syPass').value;
     if (!e || !p) return toast('Введите почту и пароль');
     await (b.dataset.mode === 'up' ? Sync.signUp(e, p) : Sync.signIn(e, p));
+    migrateLocal(Sync.info().uid);
     openSheet(syncSheet()); render();
   }),
   authReset: () => guard(async () => {
@@ -448,7 +737,7 @@ const actions = {
 function goTab(name) {
   if (name === tab) return;
   const right = Object.keys(TABS).indexOf(name) > Object.keys(TABS).indexOf(tab);
-  gameOpen = cycleOpen = false;   // при уходе из раздела карточки закрываются
+  gameOpen = cycleOpen = false; datesView = null;   // при уходе из раздела карточки закрываются
   tab = name; render(); window.scrollTo(0, 0);
   pour(right);
 }
@@ -501,6 +790,8 @@ document.addEventListener('input', e => {
   save();
 });
 document.addEventListener('change', e => {
+  if (e.target.id === 'notifyTime') { if (/^\d\d:\d\d$/.test(e.target.value)) { state.cfg.notifyTime = e.target.value; save(); render(); } return; }
+  if (e.target.id === 'wishFiles') { addFiles(e.target.files).then(() => { e.target.value = ''; }); return; }
   if (e.target.id !== 'markDate') return;
   const v = e.target.value;
   markDate = v && v <= today() ? v : today();
@@ -517,17 +808,19 @@ document.addEventListener('visibilitychange', () => {   // новый день �
 // кнопка «Назад» на Android
 window.handleBack = () => {
   if (!$('#sheet').hidden) { closeSheet(); return true; }
+  if (datesView) { actions.wishBack(); return true; }
   if (gameOpen) { actions.closeGame(); return true; }
   if (cycleOpen) { actions.closeCycle(); return true; }
   if (tab !== 'moments') { goTab('moments'); return true; }
   return false;
 };
-Sync.init({
-  items: syncItems, apply: applyRemote,
+const syncStart = () => Sync.init({
+  items: syncItems, apply: applyRemote, skip: id => id.startsWith('img_') && !IMG.ok,
   changed: () => { persist(); if ($('#sheet').hidden && !document.activeElement.matches('input,textarea')) render(); },
   status: refreshSyncUI,
   beforeJoin: () => { state.activities = []; }   // набор отметок берём у пары
 });
+IMG.load().then(() => { render(); syncStart(); updateReminders(); });
 applyTheme();
 render();
 updateWidgets();

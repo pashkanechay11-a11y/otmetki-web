@@ -9,9 +9,10 @@ const Sync = (() => {
   let store = { session: null, pair: null, snap: {}, tm: {}, last: '', ok: 0, err: '' };
   try { Object.assign(store, JSON.parse(localStorage.getItem(LS)) || {}); } catch (e) { /* пусто */ }
   const persist = () => { try { localStorage.setItem(LS, JSON.stringify(store)); } catch (e) { /* пусто */ } };
-  let hooks = { items: () => ({}), apply() {}, changed() {}, status() {}, beforeJoin() {} };
+  let hooks = { skip: () => false, items: () => ({}), apply() {}, changed() {}, status() {}, beforeJoin() {} };
   let tok = null, exp = 0, cKey = null, busy = false, again = false, debounce = null, syncing = false;
 
+  const hash = v => { let h = 2166136261; for (let i = 0; i < v.length; i++) { h ^= v.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36) + '.' + v.length; };
   const b64 = u => btoa(String.fromCharCode(...u));
   const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
   const b32 = u => { let bits = '', out = ''; u.forEach(x => bits += x.toString(2).padStart(8, '0'));
@@ -118,13 +119,13 @@ const Sync = (() => {
     const cur = hooks.items(), ids = new Set([...Object.keys(cur), ...Object.keys(store.snap)]), writes = [], sent = [];
     for (const id of ids) {
       const c = id in cur ? cur[id] : null, s = id in store.snap ? store.snap[id] : null;
-      if (c === s) continue;
+      if ((c === null ? null : hash(c)) === s) continue;
       writes.push({ update: { name: `${DB}/pairs/${store.pair.id}/items/${id}`, fields: { ct: { stringValue: await enc(id, c) }, t: { integerValue: String(Date.now()) } } },
         updateTransforms: [{ fieldPath: 'st', setToServerValue: 'REQUEST_TIME' }] });
       sent.push([id, c]);
     }
     for (let i = 0; i < writes.length; i += 400) await api('POST', `${FS}:commit`, { writes: writes.slice(i, i + 400) }, true);
-    sent.forEach(([id, c]) => { if (c === null) delete store.snap[id]; else store.snap[id] = c; });
+    sent.forEach(([id, c]) => { if (c === null) delete store.snap[id]; else store.snap[id] = hash(c); });
     if (sent.length) persist();
   }
   async function pull() {
@@ -137,11 +138,12 @@ const Sync = (() => {
       for (const d of docs) {
         const id = d.name.split('/').pop(), st = d.fields.st.timestampValue;
         if (Date.parse(st) >= Date.parse(store.last || 0)) store.last = st;
-        if (store.tm[id] === st) continue;
-        if (id in store.snap && cur[id] !== store.snap[id]) continue;   // свежая правка на этом телефоне важнее
+        if (store.tm[id] === st || hooks.skip(id)) continue;
+        if (id in store.snap && (id in cur ? hash(cur[id]) : null) !== store.snap[id]) continue;   // свежая правка на этом телефоне важнее
         let val; try { val = await dec(id, d.fields.ct.stringValue); } catch (e) { bad++; continue; }
-        if (val !== (id in store.snap ? store.snap[id] : null)) { hooks.apply(id, val); changed = true; }
-        if (val === null) delete store.snap[id]; else store.snap[id] = val;
+        const vh = val === null ? null : hash(val);
+        if (vh !== (id in store.snap ? store.snap[id] : null)) { hooks.apply(id, val); changed = true; }
+        if (val === null) delete store.snap[id]; else store.snap[id] = vh;
         store.tm[id] = st;
       }
       persist();
@@ -177,7 +179,7 @@ const Sync = (() => {
   return {
     available, ruErr, statusText, touch, cycle,
     init(h) { Object.assign(hooks, h); setTimeout(() => cycle(), 500); },
-    info: () => ({ email: store.session && store.session.email, paired: !!store.pair, code: code(), error: store.err }),
+    info: () => ({ uid: store.session && store.session.uid, email: store.session && store.session.email, paired: !!store.pair, code: code(), error: store.err }),
     signUp: (e, p) => login('signUp', e, p), signIn: (e, p) => login('signInWithPassword', e, p),
     resetPassword: email => api('POST', `https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${API_KEY}`, { requestType: 'PASSWORD_RESET', email }),
     signOut() { store = { session: null, pair: null, snap: {}, tm: {}, last: '', ok: 0, err: '' }; tok = cKey = null; persist(); notify(); },

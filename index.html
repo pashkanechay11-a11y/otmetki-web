@@ -1,50 +1,41 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Проверка связи</title>
-<style>
-body{font-family:system-ui,sans-serif;background:#171433;color:#fff;margin:0;padding:24px 18px;max-width:560px;margin:auto}
-h1{font-size:22px}button{font:inherit;padding:14px 22px;border-radius:99px;border:0;background:#8b5cf6;color:#fff;font-weight:700;width:100%}
-.r{padding:12px 14px;margin:10px 0;border-radius:14px;background:rgba(255,255,255,.1);font-size:14px;line-height:1.4}
-.ok{border-left:5px solid #4ade80}.bad{border-left:5px solid #f87171}.wait{border-left:5px solid #facc15}
-textarea{width:100%;height:150px;margin-top:10px;border-radius:12px;padding:10px;font-size:12px;box-sizing:border-box}
-p{color:#ccc;font-size:14px}
-</style></head><body>
-<h1>Проверка связи с сервером</h1>
-<p>Нажмите кнопку и дождитесь результата. Проверьте дважды: по Wi-Fi и по мобильной сети, без VPN. В конце скопируйте отчёт и пришлите его.</p>
-<button id="go">Проверить</button>
-<div id="out"></div>
-<textarea id="rep" readonly hidden></textarea>
-<script>
-const KEY='AIzaSyBqoCzTJVWpKXrefedhsu07br4OK80fPhE', PROJECT='ourdays-71d52';
-const out=document.getElementById('out'), lines=[];
-function add(cls,text){const d=document.createElement('div');d.className='r '+cls;d.textContent=text;out.appendChild(d);lines.push((cls==='ok'?'OK  ':'FAIL ')+text);return d}
-async function call(name,url,opt){
-  const t=Date.now(), w=add('wait',name+': проверяю…'); w.remove(); lines.pop();
-  const ctl=new AbortController(), timer=setTimeout(()=>ctl.abort(),15000);
-  try{
-    const r=await fetch(url,{...opt,signal:ctl.signal}); clearTimeout(timer);
-    let j={}; try{j=await r.json()}catch(e){}
-    return {r,j,ms:Date.now()-t}
-  }catch(e){clearTimeout(timer);return {err:e.name==='AbortError'?'нет ответа 15 с':String(e.message||e),ms:Date.now()-t}}
-}
-document.getElementById('go').onclick=async()=>{
-  out.innerHTML='';lines.length=0;
-  lines.push('Сеть: '+(navigator.connection?.effectiveType||'?')+' · '+new Date().toISOString());
-  const email='test'+Date.now()+'@example.com', pass='Tmp'+Math.random().toString(36).slice(2)+'!9';
-  const a=await call('Вход',`https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${KEY}`,
-    {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password:pass,returnSecureToken:true})});
-  let token=null;
-  if(a.err) add('bad',`Сервис входа недоступен: ${a.err} (${a.ms} мс)`);
-  else if(a.r.ok){token=a.j.idToken;add('ok',`Сервис входа работает (${a.ms} мс)`)}
-  else add('bad',`Сервис входа ответил ошибкой: ${a.j.error?.message||a.r.status}. Связь есть, но вход по почте, возможно, не включён.`);
-  const f=await call('База',`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/ping/test`,
-    {headers:token?{Authorization:'Bearer '+token}:{}});
-  if(f.err) add('bad',`База данных недоступна: ${f.err} (${f.ms} мс)`);
-  else if(f.r.status===403||f.r.status===404||f.r.ok) add('ok',`База данных отвечает (${f.ms} мс, код ${f.r.status})`);
-  else add('bad',`База ответила неожиданно: ${f.r.status} ${f.j.error?.message||''}`);
-  if(token) await call('Очистка',`https://identitytoolkit.googleapis.com/v1/accounts:delete?key=${KEY}`,
-    {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken:token})});
-  const rep=document.getElementById('rep');rep.hidden=false;rep.value=lines.join('\n');
-};
-</script></body></html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#171433">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Наши моменты">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Наши моменты</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="bg"><i></i><i></i><i></i><i></i></div>
+<main>
+  <header><h1 id="title">Моменты</h1><p id="subtitle"></p></header>
+  <section id="page-moments"></section>
+  <section id="page-calendar" hidden></section>
+  <section id="page-games" hidden></section>
+  <section id="page-settings" hidden></section>
+</main>
+<nav class="glass tabs" id="tabs">
+  <span class="pill"></span>
+  <button data-tab="moments"><b>✨</b>Моменты</button>
+  <button data-tab="calendar"><b>🗓️</b>Календарь</button>
+  <button data-tab="games"><b>🎲</b>Игры</button>
+  <button data-tab="settings"><b>⚙️</b>Настройки</button>
+</nav>
+<div id="shade" hidden></div>
+<div id="sheet" class="glass" hidden></div>
+<div id="toast" class="glass"></div>
+<script src="logic.js"></script>
+<script src="cards.js"></script>
+<script src="sync.js"></script>
+<script src="app.js"></script>
+<script>if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('sw.js');</script>
+</body>
+</html>

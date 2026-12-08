@@ -338,12 +338,36 @@ function draw(type) {
   game.turn = game.turn === 1 ? 2 : 1;
   render();
 }
-let gameOpen = false, cycleOpen = false;
+const posePlay = { level: 'easy', card: null, used: new Set() };
+function drawPose() {
+  const deckP = POSES[posePlay.level];
+  let left = deckP.filter(p => !posePlay.used.has(p[0]));
+  if (!left.length) { posePlay.used.clear(); left = deckP.filter(p => !posePlay.card || p[0] !== posePlay.card[0]); }
+  posePlay.card = left[Math.floor(Math.random() * left.length)];
+  posePlay.used.add(posePlay.card[0]);
+  render();
+}
+let gameOpen = false, cycleOpen = false, posesOpen = false;
 function renderGames() {
+  if (posesOpen) {
+    const pc = posePlay.card;
+    $('#page-games').innerHTML = `
+    <div class="row head"><button class="btn round" data-act="closePoses" aria-label="Назад">‹</button><h2 class="grow">Позы 18+</h2></div>
+    <div class="seg three" style="margin-bottom:14px">${Object.keys(POSE_LEVELS).map(k =>
+      `<button class="btn ${posePlay.level === k ? (k === 'hard' ? 'on' : 'primary') : ''}" data-act="poseLevel" data-level="${k}">${POSE_LEVELS[k]}</button>`).join('')}</div>
+    <div class="glass card play">${pc
+      ? `<small>${POSE_LEVELS[posePlay.level]}</small>${esc(pc[0])}<span class="muted" style="font-size:14px;font-weight:400;margin-top:10px">${esc(pc[1])}</span>`
+      : `<small>${POSE_LEVELS[posePlay.level]}</small>Нажмите «Следующая»<span class="muted" style="font-size:14px;font-weight:400;margin-top:10px">${POSE_HINTS[posePlay.level]}</span>`}</div>
+    <button class="btn primary wide" data-act="drawPose">${pc ? 'Следующая поза' : 'Показать позу'}</button>
+    <p class="muted" style="margin:14px 4px">Договоритесь о стоп-слове. Любую позу можно пропустить, и боль или дискомфорт — повод остановиться и выбрать другую.</p>`;
+    return;
+  }
   if (!gameOpen) {
     $('#page-games').innerHTML = `
     <button class="glass card opener" data-act="openGame"><span class="ico">🎲</span>
-      <span class="grow"><strong>Правда или действие</strong><small>Обычный режим и 18+</small></span><b>›</b></button>`;
+      <span class="grow"><strong>Правда или действие</strong><small>Обычный режим и 18+</small></span><b>›</b></button>
+    <button class="glass card opener" data-act="openPoses"><span class="ico">🔥</span>
+      <span class="grow"><strong>Позы</strong><small>18+ · лёгкий, средний и хардкор</small></span><b>›</b></button>`;
     return;
   }
   const c = game.card;
@@ -652,6 +676,16 @@ const actions = {
   syncNow: () => Sync.cycle(),
   syncLeave: () => { Sync.leavePair(); openSheet(syncSheet()); render(); },
   syncLogout: () => { Sync.signOut(); openSheet(syncSheet()); render(); },
+  openPoses: () => {
+    if (!game.adultOk) return openSheet(`<h2>Раздел 18+</h2>
+      <p class="muted">Откровенные идеи для двоих. Только если вам обоим есть 18 и вы оба согласны.</p>
+      <button class="btn on wide" data-act="posesOk">Нам есть 18, продолжить</button><button class="btn wide" data-act="close">Отмена</button>`);
+    posesOpen = true; render(); pour(true);
+  },
+  posesOk: () => { game.adultOk = true; closeSheet(); posesOpen = true; render(); pour(true); },
+  closePoses: () => { posesOpen = false; posePlay.card = null; render(); pour(false); },
+  poseLevel: b => { posePlay.level = b.dataset.level; posePlay.card = null; render(); },
+  drawPose,
   openGame: () => { gameOpen = true; render(); pour(true); },
   closeGame: () => { gameOpen = false; render(); pour(false); },
   openCycle: () => { cycleOpen = true; render(); },
@@ -743,7 +777,7 @@ const actions = {
 function goTab(name) {
   if (name === tab) return;
   const right = Object.keys(TABS).indexOf(name) > Object.keys(TABS).indexOf(tab);
-  gameOpen = cycleOpen = false; datesView = null;   // при уходе из раздела карточки закрываются
+  gameOpen = cycleOpen = posesOpen = false; posePlay.card = null; datesView = null;   // при уходе из раздела карточки закрываются
   tab = name; render(); window.scrollTo(0, 0);
   pour(right);
 }
@@ -815,6 +849,7 @@ document.addEventListener('visibilitychange', () => {   // новый день �
 window.handleBack = () => {
   if (!$('#sheet').hidden) { closeSheet(); return true; }
   if (datesView) { actions.wishBack(); return true; }
+  if (posesOpen) { actions.closePoses(); return true; }
   if (gameOpen) { actions.closeGame(); return true; }
   if (cycleOpen) { actions.closeCycle(); return true; }
   if (tab !== 'moments') { goTab('moments'); return true; }

@@ -824,9 +824,19 @@ const actions = {
 };
 
 // перетаскивание пальцем по нижней панели
+// панель чуть отклоняется в сторону, противоположную движению ползунка, и пружинит назад
+const bar = $('#tabs'), ids = Object.keys(TABS);
+let nudgeTimer;
+function nudge(px) {
+  if (!px || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  bar.style.translate = px.toFixed(1) + 'px 0';
+  clearTimeout(nudgeTimer);
+  nudgeTimer = setTimeout(() => { bar.style.translate = '0px 0'; }, 110);
+}
 function goTab(name) {
   if (name === tab) return;
   const right = Object.keys(TABS).indexOf(name) > Object.keys(TABS).indexOf(tab);
+  if (!dragging) nudge(right ? -7 : 7);
   gameOpen = cycleOpen = posesOpen = false; posePlay.card = null; gx.id = null; datesView = null;   // при уходе из раздела карточки закрываются
   tab = name; render(); window.scrollTo(0, 0);
   pour(right);
@@ -845,15 +855,17 @@ function pour(right) {
   });
   pourTimer = setTimeout(() => items.forEach(el => { el.classList.remove('pour'); el.style.animationDelay = ''; }), 700);
 }
-const bar = $('#tabs'), ids = Object.keys(TABS);
-let dragging = false;
+let dragging = false, lastPillX = 0;
 function follow(e) {
   const r = bar.getBoundingClientRect(), w = (r.width - 12) / ids.length;
   const x = Math.min(Math.max(e.clientX - r.left - 6 - w / 2, 0), w * (ids.length - 1));
   goTab(ids[Math.round(x / w)]);
   $('.pill').style.transform = `translateX(${x / w * 100}%)`;
+  nudge(Math.max(-8, Math.min(8, -(x - lastPillX) * 0.5)));   // против движения ползунка
+  lastPillX = x;
 }
 bar.addEventListener('pointerdown', e => {
+  lastPillX = ids.indexOf(tab) * (bar.getBoundingClientRect().width - 12) / ids.length;
   dragging = true; bar.setPointerCapture(e.pointerId); bar.classList.add('drag'); follow(e);
 });
 bar.addEventListener('pointermove', e => { if (dragging) follow(e); });

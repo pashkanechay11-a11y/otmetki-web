@@ -88,6 +88,9 @@ textarea{height:130px;font-size:12px;margin-top:10px}
 .tabs{position:fixed;left:14px;right:14px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:492px;margin:auto;display:grid;grid-template-columns:repeat(5,1fr);padding:6px;border-radius:99px;z-index:5;touch-action:none}
 .tabs button{position:relative;font-size:10px;font-weight:600;padding:7px 0;z-index:1}
 .tabs b{display:block;font-size:20px}
+.tabs{transition:translate .4s cubic-bezier(.25,1.5,.5,1)}
+.tabs.drag{transition:translate .12s ease-out}
+@media (prefers-reduced-motion:reduce){.tabs,.tabs.drag{transition:none}}
 .pill{position:absolute;top:6px;bottom:6px;left:6px;width:calc((100% - 12px)/5);border-radius:99px;background:rgba(255,255,255,.2);
   box-shadow:inset 0 1.5px 1px rgba(255,255,255,.55),inset 0 -1px 1px rgba(255,255,255,.3);transition:transform .45s cubic-bezier(.3,1.5,.5,1)}
 #shade{position:fixed;inset:0;background:rgba(10,5,35,.5);z-index:8}
@@ -159,8 +162,8 @@ input[type=time]{margin-top:8px}
 /* ===== простой стиль: без стекла ===== */
 .tabs button svg{display:none;width:24px;height:24px;margin:0 auto 2px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 :root[data-palette=violet]{--acc:#8b7bff}:root[data-palette=orange]{--acc:#ff8a1f}:root[data-palette=red]{--acc:#ff3b4e}:root[data-palette=blue]{--acc:#3d7bff}:root[data-palette=green]{--acc:#14c46f}
-:root[data-style=flat][data-theme]{--surf:#232329;--surf2:#33333b;--bar:#232328;--hair:rgba(255,255,255,.07);--sheet:#26262d}
-:root[data-style=flat][data-theme=light]{--surf:#fff;--surf2:#e9e9ef;--bar:#fff;--hair:rgba(0,0,0,.06);--sheet:#fff;--base:#f2f2f6;--soft:rgba(33,27,51,.62)}
+:root[data-style=flat][data-theme]{--surf:#232329;--surf2:#33333b;--bar:#232328;--hair:rgba(255,255,255,.07);--sheet:#26262d;--bar-a:rgba(35,35,40,.78);--sheet-a:rgba(38,38,45,.86);--flatblur:10px}
+:root[data-style=flat][data-theme=light]{--surf:#fff;--surf2:#e9e9ef;--bar:#fff;--hair:rgba(0,0,0,.06);--sheet:#fff;--bar-a:rgba(255,255,255,.78);--sheet-a:rgba(255,255,255,.88);--base:#f2f2f6;--soft:rgba(33,27,51,.62)}
 :root[data-style=flat][data-theme] .bg{background:var(--base)}
 :root[data-style=flat][data-theme] .bg i{display:none}
 :root[data-style=flat][data-theme] body{background:var(--base)}
@@ -180,11 +183,11 @@ input[type=time]{margin-top:8px}
 :root[data-style=flat][data-theme] .day.ov,:root[data-style=flat][data-theme] .day.ovu{box-shadow:none}
 :root[data-style=flat][data-theme] .thumbs img,:root[data-style=flat][data-theme] .thumb img{border:0}
 :root[data-style=flat][data-theme] .dot{box-shadow:none}
-:root[data-style=flat][data-theme] #sheet{background:var(--sheet);backdrop-filter:none;-webkit-backdrop-filter:none;border:0;box-shadow:0 -4px 30px rgba(0,0,0,.4)}
-:root[data-style=flat][data-theme] #toast{background:var(--surf2);backdrop-filter:none;-webkit-backdrop-filter:none;border:0;box-shadow:0 6px 20px rgba(0,0,0,.35)}
-:root[data-style=flat][data-theme] #shade{background:rgba(0,0,0,.5)}
+:root[data-style=flat][data-theme] #sheet{background:var(--sheet-a);backdrop-filter:blur(var(--flatblur));-webkit-backdrop-filter:blur(var(--flatblur));border:0;box-shadow:0 -4px 30px rgba(0,0,0,.4)}
+:root[data-style=flat][data-theme] #toast{background:var(--surf2);backdrop-filter:blur(var(--flatblur));-webkit-backdrop-filter:blur(var(--flatblur));border:0;box-shadow:0 6px 20px rgba(0,0,0,.35)}
+:root[data-style=flat][data-theme] #shade{background:rgba(0,0,0,.5);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)}
 /* нижняя панель */
-:root[data-style=flat][data-theme] .tabs{background:var(--bar);border:0;box-shadow:0 8px 24px rgba(0,0,0,.35);backdrop-filter:none;-webkit-backdrop-filter:none;padding:6px}
+:root[data-style=flat][data-theme] .tabs{background:var(--bar-a);border:0;box-shadow:0 8px 24px rgba(0,0,0,.35);backdrop-filter:blur(var(--flatblur)) saturate(140%);-webkit-backdrop-filter:blur(var(--flatblur)) saturate(140%);padding:6px}
 :root[data-style=flat][data-theme] .pill{background:rgba(255,255,255,.13);box-shadow:none}
 :root[data-style=flat][data-theme=light] .pill{background:rgba(0,0,0,.07)}
 :root[data-style=flat][data-theme] .tabs.drag .pill{background:rgba(255,255,255,.2)}

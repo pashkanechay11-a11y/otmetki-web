@@ -139,6 +139,7 @@ textarea{height:130px;font-size:12px;margin-top:10px}
 .opener .ico{font-size:32px}
 .opener strong{display:block;font-size:16px}
 .opener small{color:var(--soft);font-size:12px}
+.opener .grow{flex:1;min-width:0}
 .opener>b{font-size:26px;color:var(--soft)}
 .head{margin-bottom:14px}
 .head h2{margin:0}

@@ -347,6 +347,25 @@ function drawPose() {
   posePlay.used.add(posePlay.card[0]);
   render();
 }
+// универсальные игры из games.js: колоды (DECKS) и «кубики» (DICE)
+const gx = { id: null, mode: 'normal', card: null, dice: null, used: new Set() };
+const gxFind = id => DECKS.concat(DICE).find(g => g.id === id);
+const gxModes = g => g.cols ? [g.adult ? 'adult' : 'normal'] : ['normal', 'adult'].filter(m => g[m]);
+function gxDraw() {
+  const g = gxFind(gx.id), pick = a => a[Math.floor(Math.random() * a.length)];
+  if (g.cols) gx.dice = g.cols.map(c => pick(c.items));
+  else {
+    const list = g[gx.mode];
+    let left = list.filter(t => !gx.used.has(t));
+    if (!left.length) { gx.used.clear(); left = list.filter(t => t !== gx.card); }
+    gx.card = pick(left); gx.used.add(gx.card);
+  }
+  render();
+}
+function gxStart(id, mode) { gx.id = id; gx.mode = mode; gx.card = gx.dice = null; gx.used.clear(); render(); pour(true); }
+const adultSheet = (act, data) => openSheet(`<h2>Раздел 18+</h2>
+  <p class="muted">Откровенные идеи для двоих. Только если вам обоим есть 18 и вы оба согласны.</p>
+  <button class="btn on wide" data-act="${act}" ${data}>Нам есть 18, продолжить</button><button class="btn wide" data-act="close">Отмена</button>`);
 let gameOpen = false, cycleOpen = false, posesOpen = false;
 function renderGames() {
   if (posesOpen) {
@@ -362,12 +381,30 @@ function renderGames() {
     <p class="muted" style="margin:14px 4px">Договоритесь о стоп-слове. Любую позу можно пропустить, и боль или дискомфорт — повод остановиться и выбрать другую.</p>`;
     return;
   }
+  if (gx.id) {
+    const g = gxFind(gx.id), modes = gxModes(g);
+    $('#page-games').innerHTML = `
+    <div class="row head"><button class="btn round" data-act="closeGx" aria-label="Назад">‹</button><h2 class="grow">${esc(g.title)}</h2></div>
+    ${modes.length > 1 ? `<div class="seg">
+      <button class="btn ${gx.mode === 'normal' ? 'primary' : ''}" data-act="gxMode" data-mode="normal">Обычный</button>
+      <button class="btn ${gx.mode === 'adult' ? 'on' : ''}" data-act="gxMode" data-mode="adult">🔥 18+</button></div>` : ''}
+    <div class="glass card play">${g.cols
+      ? (gx.dice
+        ? g.cols.map((c, i) => `<small style="margin:10px 0 2px">${esc(c.name)}</small>${esc(gx.dice[i])}`).join('')
+        : `<small>${g.adult ? '18+' : 'Игра'}</small>Нажмите «Бросить»`)
+      : (gx.card ? `<small>${esc(g.title)}</small>${esc(gx.card)}` : `<small>${esc(g.title)}</small>Нажмите «Следующая»`)}</div>
+    <button class="btn primary wide" data-act="gxDraw">${g.cols ? '🎲 Бросить' : 'Следующая'}</button>
+    <p class="muted" style="margin:14px 4px">${esc(g.rule)} Любую карточку можно пропустить.</p>`;
+    return;
+  }
   if (!gameOpen) {
     $('#page-games').innerHTML = `
     <button class="glass card opener" data-act="openGame"><span class="ico">🎲</span>
       <span class="grow"><strong>Правда или действие</strong><small>Обычный режим и 18+</small></span><b>›</b></button>
     <button class="glass card opener" data-act="openPoses"><span class="ico">🔥</span>
-      <span class="grow"><strong>Позы</strong><small>18+ · лёгкий, средний и хардкор</small></span><b>›</b></button>`;
+      <span class="grow"><strong>Позы</strong><small>18+ · лёгкий, средний и хардкор</small></span><b>›</b></button>${
+      DECKS.concat(DICE).map(g => `<button class="glass card opener" data-act="openGx" data-id="${g.id}"><span class="ico">${g.ico}</span>
+      <span class="grow"><strong>${esc(g.title)}</strong><small>${esc(g.sub)}${gxModes(g).includes('adult') ? (gxModes(g).length > 1 ? ' · есть 18+' : ' · 18+') : ''}</small></span><b>›</b></button>`).join('')}`;
     return;
   }
   const c = game.card;
@@ -686,6 +723,19 @@ const actions = {
   closePoses: () => { posesOpen = false; posePlay.card = null; render(); pour(false); },
   poseLevel: b => { posePlay.level = b.dataset.level; posePlay.card = null; render(); },
   drawPose,
+  openGx: b => {
+    const g = gxFind(b.dataset.id), m = gxModes(g)[0];
+    if (m === 'adult' && !game.adultOk) return adultSheet('gxOk', `data-id="${g.id}"`);
+    gxStart(g.id, m);
+  },
+  gxOk: b => { game.adultOk = true; closeSheet(); gxStart(b.dataset.id, 'adult'); },
+  gxMode: b => {
+    if (b.dataset.mode === 'adult' && !game.adultOk) return adultSheet('gxModeOk', '');
+    gx.mode = b.dataset.mode; gx.card = null; gx.used.clear(); render();
+  },
+  gxModeOk: () => { game.adultOk = true; closeSheet(); gx.mode = 'adult'; gx.card = null; gx.used.clear(); render(); },
+  gxDraw,
+  closeGx: () => { gx.id = null; render(); pour(false); },
   openGame: () => { gameOpen = true; render(); pour(true); },
   closeGame: () => { gameOpen = false; render(); pour(false); },
   openCycle: () => { cycleOpen = true; render(); },
@@ -777,7 +827,7 @@ const actions = {
 function goTab(name) {
   if (name === tab) return;
   const right = Object.keys(TABS).indexOf(name) > Object.keys(TABS).indexOf(tab);
-  gameOpen = cycleOpen = posesOpen = false; posePlay.card = null; datesView = null;   // при уходе из раздела карточки закрываются
+  gameOpen = cycleOpen = posesOpen = false; posePlay.card = null; gx.id = null; datesView = null;   // при уходе из раздела карточки закрываются
   tab = name; render(); window.scrollTo(0, 0);
   pour(right);
 }
@@ -849,6 +899,7 @@ document.addEventListener('visibilitychange', () => {   // новый день �
 window.handleBack = () => {
   if (!$('#sheet').hidden) { closeSheet(); return true; }
   if (datesView) { actions.wishBack(); return true; }
+  if (gx.id) { actions.closeGx(); return true; }
   if (posesOpen) { actions.closePoses(); return true; }
   if (gameOpen) { actions.closeGame(); return true; }
   if (cycleOpen) { actions.closeCycle(); return true; }

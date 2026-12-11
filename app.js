@@ -338,6 +338,15 @@ function draw(type) {
   game.turn = game.turn === 1 ? 2 : 1;
   render();
 }
+// «С какой позы начнём?»: три варианта на выбор, выбирающий партнёр чередуется
+const start = { level: 'easy', opts: [], picked: null, turn: 0 };
+function startDeal() {
+  const pool = POSES[start.level].filter(p => !start.opts.some(o => o[0] === p[0]));
+  const src = (pool.length >= 3 ? pool : POSES[start.level]).slice();
+  for (let i = src.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [src[i], src[j]] = [src[j], src[i]]; }
+  start.opts = src.slice(0, 3); start.picked = null; render();
+}
+function startPick(i) { start.picked = start.opts[i]; start.turn ^= 1; render(); }
 const posePlay = { level: 'easy', card: null, used: new Set() };
 function drawPose() {
   const deckP = POSES[posePlay.level];
@@ -366,8 +375,24 @@ function gxStart(id, mode) { gx.id = id; gx.mode = mode; gx.card = gx.dice = nul
 const adultSheet = (act, data) => openSheet(`<h2>Раздел 18+</h2>
   <p class="muted">Откровенные идеи для двоих. Только если вам обоим есть 18 и вы оба согласны.</p>
   <button class="btn on wide" data-act="${act}" ${data}>Нам есть 18, продолжить</button><button class="btn wide" data-act="close">Отмена</button>`);
-let gameOpen = false, cycleOpen = false, posesOpen = false;
+let gameOpen = false, cycleOpen = false, posesOpen = false, startOpen = false;
 function renderGames() {
+  if (startOpen) {
+    const who = start.turn ? 'второй партнёр' : 'первый партнёр';
+    $('#page-games').innerHTML = `
+    <div class="row head"><button class="btn round" data-act="closeStart" aria-label="Назад">‹</button><h2 class="grow">С какой позы начнём?</h2></div>
+    <div class="seg three" style="margin-bottom:14px">${Object.keys(POSE_LEVELS).map(k =>
+      `<button class="btn ${start.level === k ? (k === 'hard' ? 'on' : 'primary') : ''}" data-act="startLevel" data-level="${k}">${POSE_LEVELS[k]}</button>`).join('')}</div>
+    ${start.picked
+      ? `<div class="glass card play"><small>Начинаем с позы</small>${esc(start.picked[0])}<span class="muted" style="font-size:14px;font-weight:400;margin-top:10px">${esc(start.picked[1])}</span></div>
+         <button class="btn primary wide" data-act="startDeal">Выбрать заново</button>`
+      : `<p class="muted" style="margin:0 4px 12px">Выбирает ${who}. Три варианта: нажмите на подходящий.</p>
+         ${start.opts.map((o, i) => `<button class="glass card opener" data-act="startPick" data-i="${i}">
+           <span class="grow"><strong>${esc(o[0])}</strong><small style="white-space:normal">${esc(o[1])}</small></span><b>›</b></button>`).join('')}
+         <div class="row" style="gap:10px"><button class="btn grow" data-act="startDeal">🔀 Другие</button><button class="btn grow" data-act="startRandom">🎲 Решит случай</button></div>`}
+    <p class="muted" style="margin:14px 4px">Договоритесь о стоп-слове. Любую позу можно сменить, и боль или дискомфорт — повод остановиться.</p>`;
+    return;
+  }
   if (posesOpen) {
     const pc = posePlay.card;
     $('#page-games').innerHTML = `
@@ -402,7 +427,9 @@ function renderGames() {
     <button class="glass card opener" data-act="openGame"><span class="ico">🎲</span>
       <span class="grow"><strong>Правда или действие</strong><small>Обычный режим и 18+</small></span><b>›</b></button>
     <button class="glass card opener" data-act="openPoses"><span class="ico">🔥</span>
-      <span class="grow"><strong>Позы</strong><small>18+ · лёгкий, средний и хардкор</small></span><b>›</b></button>${
+      <span class="grow"><strong>Позы</strong><small>18+ · лёгкий, средний и хардкор</small></span><b>›</b></button>
+    <button class="glass card opener" data-act="openStart"><span class="ico">🎯</span>
+      <span class="grow"><strong>С какой позы начнём?</strong><small>18+ · выбираете из трёх вариантов</small></span><b>›</b></button>${
       DECKS.concat(DICE).map(g => `<button class="glass card opener" data-act="openGx" data-id="${g.id}"><span class="ico">${g.ico}</span>
       <span class="grow"><strong>${esc(g.title)}</strong><small>${esc(g.sub)}${gxModes(g).includes('adult') ? (gxModes(g).length > 1 ? ' · есть 18+' : ' · 18+') : ''}</small></span><b>›</b></button>`).join('')}`;
     return;
@@ -720,6 +747,16 @@ const actions = {
     posesOpen = true; render(); pour(true);
   },
   posesOk: () => { game.adultOk = true; closeSheet(); posesOpen = true; render(); pour(true); },
+  openStart: () => {
+    if (!game.adultOk) return adultSheet('startOk', '');
+    start.opts = []; startOpen = true; startDeal(); pour(true);
+  },
+  startOk: () => { game.adultOk = true; closeSheet(); start.opts = []; startOpen = true; startDeal(); pour(true); },
+  closeStart: () => { startOpen = false; start.picked = null; render(); pour(false); },
+  startLevel: b => { start.level = b.dataset.level; start.opts = []; startDeal(); },
+  startDeal,
+  startPick: b => startPick(+b.dataset.i),
+  startRandom: () => startPick(Math.floor(Math.random() * start.opts.length)),
   closePoses: () => { posesOpen = false; posePlay.card = null; render(); pour(false); },
   poseLevel: b => { posePlay.level = b.dataset.level; posePlay.card = null; render(); },
   drawPose,
@@ -837,7 +874,7 @@ function goTab(name) {
   if (name === tab) return;
   const right = Object.keys(TABS).indexOf(name) > Object.keys(TABS).indexOf(tab);
   if (!dragging) nudge(right ? -7 : 7);
-  gameOpen = cycleOpen = posesOpen = false; posePlay.card = null; gx.id = null; datesView = null;   // при уходе из раздела карточки закрываются
+  gameOpen = cycleOpen = posesOpen = startOpen = false; start.picked = null; posePlay.card = null; gx.id = null; datesView = null;   // при уходе из раздела карточки закрываются
   tab = name; render(); window.scrollTo(0, 0);
   pour(right);
 }
@@ -911,6 +948,7 @@ document.addEventListener('visibilitychange', () => {   // новый день �
 window.handleBack = () => {
   if (!$('#sheet').hidden) { closeSheet(); return true; }
   if (datesView) { actions.wishBack(); return true; }
+  if (startOpen) { actions.closeStart(); return true; }
   if (gx.id) { actions.closeGx(); return true; }
   if (posesOpen) { actions.closePoses(); return true; }
   if (gameOpen) { actions.closeGame(); return true; }

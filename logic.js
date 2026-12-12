@@ -66,6 +66,48 @@
     const year = Number(toStr(n).slice(0, 4));
     return { date: toStr(n), days: n - t, age: y > 1900 ? year - y : null };
   }
-  root.Cycle = { toNum, toStr, periods, forecast, nextBirthday };
+  // ---- Дни вместе ----
+  const pad2 = n => String(n).padStart(2, '0');
+  const monthLen = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();   // m: 1..12
+  // start + n месяцев; 31-е в коротком месяце превращается в его последний день
+  function addMonths(start, n) {
+    const [y, m, d] = start.split('-').map(Number), total = y * 12 + (m - 1) + n, ny = Math.floor(total / 12), nm = total % 12 + 1;
+    return `${ny}-${pad2(nm)}-${pad2(Math.min(d, monthLen(ny, nm)))}`;
+  }
+  const plural = (n, f) => { const a = Math.abs(n) % 100, b = a % 10; return a > 10 && a < 20 ? f[2] : b === 1 ? f[0] : b > 1 && b < 5 ? f[1] : f[2]; };
+  // сколько прошло: всего дней и «N лет M мес. K дн.»
+  function together(start, today) {
+    const days = toNum(today) - toNum(start);
+    if (days < 0) return { days, years: 0, months: 0, rest: 0 };
+    const [sy, sm] = start.split('-').map(Number), [ty, tm] = today.split('-').map(Number);
+    let n = (ty - sy) * 12 + (tm - sm);
+    while (n > 0 && toNum(addMonths(start, n)) > toNum(today)) n--;
+    return { days, years: Math.floor(n / 12), months: n % 12, rest: toNum(today) - toNum(addMonths(start, n)) };
+  }
+  function durationText(t) {
+    const out = [];
+    if (t.years) out.push(t.years + ' ' + plural(t.years, ['год', 'года', 'лет']));
+    if (t.months) out.push(t.months + ' мес.');
+    if (t.rest || !out.length) out.push(t.rest + ' дн.');
+    return out.join(' ');
+  }
+  // ближайшие круглые даты: сотни и тысячи дней, каждые полгода и годовщины
+  function upcoming(start, today, limit) {
+    const t = toNum(today), s = toNum(start), list = [];
+    const dayMarks = [];
+    for (let d = 100; d <= 1000; d += 100) dayMarks.push(d);
+    for (let d = 1500; d <= 12000; d += 500) dayMarks.push(d);
+    dayMarks.forEach(d => { if (s + d >= t) list.push({ date: toStr(s + d), days: s + d - t, label: d + ' ' + plural(d, ['день', 'дня', 'дней']), kind: 'days' }); });
+    for (let n = 6; n <= 12 * 70; n += 6) {
+      const date = addMonths(start, n), at = toNum(date);
+      if (at < t) continue;
+      const y = n / 12;
+      const label = n === 6 ? 'полгода' : n % 12 === 0 ? y + ' ' + plural(y, ['год', 'года', 'лет']) : Math.floor(y) + ',5 года';
+      list.push({ date, days: at - t, label, kind: n % 12 === 0 ? 'year' : 'half' });
+      if (list.length > 60) break;
+    }
+    return list.sort((a, b) => a.days - b.days).slice(0, limit || 5);
+  }
+  root.Cycle = { toNum, toStr, periods, forecast, nextBirthday, addMonths, plural, together, durationText, upcoming };
   if (typeof module !== 'undefined') module.exports = root.Cycle;
 })(typeof window !== 'undefined' ? window : globalThis);

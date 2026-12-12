@@ -13,7 +13,8 @@ const defaults = () => ({
   people: [],    // дни рождения: { id, name, date, gifts, secret }
   self: {},      // даты двоих: ключ (uid | 'local' | 'partner') -> { date }
   wishes: [],    // вишлист: { id, by, title, price, url, note, imgs }
-  reserved: {}   // «подарю» — только на этом устройстве
+  reserved: {},  // «подарю» — только на этом устройстве
+  together: ''   // дата начала отношений (общая для пары)
 });
 
 const okDate = s => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s);
@@ -65,7 +66,8 @@ function normalize(d) {
     people: Array.isArray(d.people) ? d.people.map(cleanPerson).filter(Boolean) : [],
     self: cleanSelf(d.self),
     wishes: Array.isArray(d.wishes) ? d.wishes.map(cleanWish).filter(Boolean) : [],
-    reserved: d.reserved && typeof d.reserved === 'object' ? d.reserved : {}
+    reserved: d.reserved && typeof d.reserved === 'object' ? d.reserved : {},
+    together: okDate(d.together) ? d.together : ''
   };
 }
 let state;
@@ -132,6 +134,7 @@ function syncItems() {
   state.wishes.forEach(w => m['wish_' + w.id] = jstr({ by: w.by, title: w.title, price: w.price, url: w.url, note: w.note, imgs: w.imgs }));
   if (IMG.ok) IMG.cache.forEach((v, k) => { if (state.wishes.some(w => w.imgs.includes(k))) m['img_' + k] = v; });
   m.cfg = jstr({ cycle: state.cfg.cycle, length: state.cfg.length, luteal: state.cfg.luteal });
+  if (state.together) m.tog = jstr({ date: state.together });
   return m;
 }
 function applyRemote(id, val) {
@@ -168,6 +171,8 @@ function applyRemote(id, val) {
     if (w) state.wishes.push(w);
   } else if (kind === 'img' && /^\w+$/.test(key)) {
     if (typeof v === 'string' && v.length < 600000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(v)) IMG.set(key, v); else IMG.del(key);
+  } else if (kind === 'tog') {
+    state.together = v && okDate(v.date) ? v.date : '';
   } else if (kind === 'cfg' && v) {
     const clamp = (x, a, b, d) => Number.isFinite(Number(x)) ? Math.min(b, Math.max(a, Number(x))) : d;
     state.cfg.cycle = clamp(v.cycle, 21, 45, 28); state.cfg.length = clamp(v.length, 2, 10, 5); state.cfg.luteal = clamp(v.luteal, 10, 16, 14);
@@ -186,7 +191,7 @@ function widgetData() {
   Object.keys(state.log).filter(d => d >= from).forEach(d => log[d] = state.log[d]);
   return {
     theme: state.cfg.theme, palette: state.cfg.palette,
-    activities: state.activities, log, next: expected || '',
+    activities: state.activities, log, next: expected || '', together: state.together,
     ovulation: [...f.ovulation].sort().filter(d => d >= t).slice(0, 4)
   };
 }
@@ -218,12 +223,24 @@ function change(date, id, delta) {
   save(); render();
 }
 
+// ---- дни вместе ----
+const dayWord = n => Cycle.plural(n, ['день', 'дня', 'дней']);
+function evText(ev) { return ev.days === 0 ? 'сегодня ' + ev.label + ' вместе! 🎉' : ev.label + ' — через ' + ev.days + ' дн.'; }
+function togetherCard() {
+  if (!state.together) return `<button class="glass card opener" data-act="togetherEdit"><span class="ico">💞</span>
+    <span class="grow"><strong>Дата начала отношений</strong><small>Укажите, и приложение будет считать дни вместе</small></span><b>›</b></button>`;
+  const t = Cycle.together(state.together, today()), ev = Cycle.upcoming(state.together, today(), 1)[0];
+  if (t.days < 0) return `<button class="glass card opener" data-act="togetherEdit"><span class="ico">💞</span>
+    <span class="grow"><strong>Начало отношений впереди</strong><small>${fmtDay(state.together)} · проверьте дату</small></span><b>›</b></button>`;
+  return `<button class="glass card opener" data-act="togetherEdit"><span class="ico">💞</span>
+    <span class="grow"><strong>Мы вместе ${t.days} ${dayWord(t.days)}</strong><small>${esc(Cycle.durationText(t))}${ev ? ' · ' + esc(evText(ev)) : ''}</small></span><b>›</b></button>`;
+}
 function renderMoments() {
   const month = markDate.slice(0, 7);
   const count = id => Object.keys(state.log).filter(d => d.startsWith(month)).reduce((s, d) => s + (state.log[d][id] || 0), 0);
   const day = state.log[markDate] || {};
   const done = state.activities.filter(a => day[a.id]);
-  $('#page-moments').innerHTML = `
+  $('#page-moments').innerHTML = togetherCard() + `
     <div class="glass card"><h2>За какой день отмечаем</h2>
       <input type="date" id="markDate" value="${markDate}" max="${today()}"></div>
     <div class="grid">${state.activities.map(a => `
@@ -320,6 +337,7 @@ function renderSettings() {
       ${state.activities.map(a => `<div class="row entry"><i class="dot" style="--c:${a.color}"></i><span class="grow">${esc(a.icon)} ${esc(a.name)}</span>
         <button class="del" aria-label="Удалить" data-act="remove" data-id="${a.id}">✕</button></div>`).join('')}
       <button class="btn wide" data-act="new">➕ Новая отметка</button></div>
+    ${Lock.card()}
     <div class="glass card"><h2>Резервная копия</h2>
       <p class="muted">Без пары данные хранятся только на этом устройстве. Перед удалением приложения или сменой телефона сохраните копию.</p>
       <button class="btn wide" data-act="export">Сохранить копию</button>
@@ -375,8 +393,9 @@ function gxStart(id, mode) { gx.id = id; gx.mode = mode; gx.card = gx.dice = nul
 const adultSheet = (act, data) => openSheet(`<h2>Раздел 18+</h2>
   <p class="muted">Откровенные идеи для двоих. Только если вам обоим есть 18 и вы оба согласны.</p>
   <button class="btn on wide" data-act="${act}" ${data}>Нам есть 18, продолжить</button><button class="btn wide" data-act="close">Отмена</button>`);
-let gameOpen = false, cycleOpen = false, posesOpen = false, startOpen = false;
+let gameOpen = false, cycleOpen = false, posesOpen = false, startOpen = false, arcadeOpen = false;
 function renderGames() {
+  if (arcadeOpen) return;      // холст игры живёт сам, перерисовка страницы его бы сбросила
   if (startOpen) {
     const who = start.turn ? 'второй партнёр' : 'первый партнёр';
     $('#page-games').innerHTML = `
@@ -428,6 +447,8 @@ function renderGames() {
       <span class="grow"><strong>Правда или действие</strong><small>Обычный режим и 18+</small></span><b>›</b></button>
     <button class="glass card opener" data-act="openPoses"><span class="ico">🔥</span>
       <span class="grow"><strong>Позы</strong><small>18+ · лёгкий, средний и хардкор</small></span><b>›</b></button>
+    <button class="glass card opener" data-act="openArcade"><span class="ico">🚗</span>
+      <span class="grow"><strong>Love Drive</strong><small>8-bit мини-игра · можно вдвоём</small></span><b>›</b></button>
     <button class="glass card opener" data-act="openStart"><span class="ico">🎯</span>
       <span class="grow"><strong>С какой позы начнём?</strong><small>18+ · выбираете из трёх вариантов</small></span><b>›</b></button>${
       DECKS.concat(DICE).map(g => `<button class="glass card opener" data-act="openGx" data-id="${g.id}"><span class="ico">${g.ico}</span>
@@ -541,6 +562,15 @@ function buildReminders() {
       });
     }
   });
+  if (state.together) Cycle.upcoming(state.together, today(), 8).forEach(ev => {
+    [0, c.notifyDays].filter((x, i, a) => a.indexOf(x) === i).forEach(off => {
+      const dt = parse(ev.date); dt.setDate(dt.getDate() - off); dt.setHours(hh, mm, 0, 0);
+      if (dt.getTime() <= Date.now()) return;
+      out.push({ when: dt.getTime(),
+        title: off === 0 ? '💞 Сегодня ' + ev.label + ' вместе!' : '💞 ' + when(off).replace('через', 'Через') + ': ' + ev.label + ' вместе',
+        text: 'Не забудьте отметить вдвоём.' });
+    });
+  });
   return out.sort((a, b) => a.when - b.when).slice(0, 60);
 }
 let remTimer;
@@ -647,6 +677,32 @@ const actions = {
     if (state.cfg.notify && window.Android && Android.requestNotifications) Android.requestNotifications();
     save(); actions.remOpen(); render();
   },
+  lockSetup: () => Lock.setup(),
+  lockChange: () => Lock.change(),
+  lockOff: b => Lock.off(b),
+  lockBio: () => Lock.bio(),
+  lockDelay: b => Lock.delay(+b.dataset.value),
+  togetherEdit: () => {
+    const has = !!state.together, t = has && Cycle.together(state.together, today());
+    const list = has ? Cycle.upcoming(state.together, today(), 5) : [];
+    openSheet(`<h2>💞 Мы вместе</h2>
+      ${has && t.days >= 0 ? `<div class="bigcount"><b>${t.days}</b><span>${dayWord(t.days)}</span></div><p class="muted" style="text-align:center">${esc(Cycle.durationText(t))}</p>` : ''}
+      <label class="muted" for="togDate" style="display:block;margin:10px 4px 4px">Дата начала отношений</label>
+      <input type="date" id="togDate" value="${state.together}" max="${today()}">
+      ${list.length ? `<h3 style="margin:16px 4px 6px">Ближайшие даты</h3>${list.map(e => `<div class="row entry"><span class="grow">💗 ${esc(e.label)}</span><span class="muted">${fmtDay(e.date)} · ${e.days === 0 ? 'сегодня' : 'через ' + e.days + ' дн.'}</span></div>`).join('')}` : ''}
+      <p class="muted" style="margin:12px 4px">Дата общая: партнёр увидит её у себя после синхронизации. Напоминания о круглых датах приходят вместе с днями рождения (раздел «Даты»).</p>
+      <button class="btn primary wide" data-act="togetherSave">Сохранить</button>${sheetBtns(has ? 'togetherDel' : '')}`);
+  },
+  togetherSave: () => {
+    const d = $('#togDate').value;
+    if (!okDate(d)) return toast('Укажите дату');
+    if (d > today()) return toast('Дата не может быть в будущем');
+    state.together = d; save(); closeSheet(); render();
+  },
+  togetherDel: b => {
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Точно убрать? Нажмите ещё раз'; return; }
+    state.together = ''; save(); closeSheet(); render();
+  },
   selfEdit: b => {
     const who = b.dataset.who; if (who === 'person') return actions.personEdit(b);
     const { me, partner, locked } = selfEntries();
@@ -747,6 +803,12 @@ const actions = {
     posesOpen = true; render(); pour(true);
   },
   posesOk: () => { game.adultOk = true; closeSheet(); posesOpen = true; render(); pour(true); },
+  openArcade: () => { arcadeOpen = true; Arcade.mount($('#page-games')); },
+  closeArcade: () => { Arcade.stop(); arcadeOpen = false; render(); pour(false); },
+  arcStart: () => Arcade.start(),
+  arcRestart: () => Arcade.restart(),
+  arcPlayers: b => Arcade.setPlayers(+b.dataset.n),
+  arcMute: () => Arcade.toggleMute(),
   openStart: () => {
     if (!game.adultOk) return adultSheet('startOk', '');
     start.opts = []; startOpen = true; startDeal(); pour(true);
@@ -874,6 +936,7 @@ function goTab(name) {
   if (name === tab) return;
   const right = Object.keys(TABS).indexOf(name) > Object.keys(TABS).indexOf(tab);
   if (!dragging) nudge(right ? -7 : 7);
+  if (arcadeOpen) { Arcade.stop(); arcadeOpen = false; }
   gameOpen = cycleOpen = posesOpen = startOpen = false; start.picked = null; posePlay.card = null; gx.id = null; datesView = null;   // при уходе из раздела карточки закрываются
   tab = name; render(); window.scrollTo(0, 0);
   pour(right);
@@ -946,8 +1009,10 @@ document.addEventListener('visibilitychange', () => {   // новый день �
 });
 // кнопка «Назад» на Android
 window.handleBack = () => {
+  if (document.documentElement.classList.contains('locked')) return false;   // на экране кода «назад» закрывает приложение
   if (!$('#sheet').hidden) { closeSheet(); return true; }
   if (datesView) { actions.wishBack(); return true; }
+  if (arcadeOpen) { actions.closeArcade(); return true; }
   if (startOpen) { actions.closeStart(); return true; }
   if (gx.id) { actions.closeGx(); return true; }
   if (posesOpen) { actions.closePoses(); return true; }

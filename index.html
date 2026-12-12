@@ -12,6 +12,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Наши моменты</title>
 <link rel="stylesheet" href="style.css">
+<script>try{if(localStorage.getItem('nashi-lock-v1'))document.documentElement.classList.add('locked')}catch(e){}</script>
 </head>
 <body>
 <div class="bg"><i></i><i></i><i></i><i></i></div>
@@ -31,6 +32,7 @@
   <button data-tab="games"><b>🎲</b><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1" fill="currentColor"/><circle cx="15" cy="15" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>Игры</button>
   <button data-tab="settings"><b>⚙️</b><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>Настройки</button>
 </nav>
+<div id="lock"></div>
 <div id="shade" hidden></div>
 <div id="sheet" class="glass" hidden></div>
 <div id="toast" class="glass"></div>
@@ -38,7 +40,9 @@
 <script src="cards.js"></script>
 <script src="poses.js"></script>
 <script src="games.js"></script>
+<script src="arcade.js"></script>
 <script src="sync.js"></script>
+<script src="lock.js"></script>
 <script src="app.js"></script>
 <script>if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('sw.js');</script>
 </body>

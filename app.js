@@ -454,6 +454,8 @@ function renderGames() {
       <span class="grow"><strong>Позы</strong><small>18+ · лёгкий, средний и хардкор</small></span><b>›</b></button>
     <button class="glass card opener" data-act="openArcade"><span class="ico">🚗</span>
       <span class="grow"><strong>Love Drive</strong><small>8-bit · города, машины, доставка, призрак</small></span><b>›</b></button>
+    <button class="glass card opener" data-act="openCity"><span class="ico">🌆</span>
+      <span class="grow"><strong>Свободный город</strong><small>Love Drive · открытый мир, оружие, угон машин</small></span><b>›</b></button>
     <button class="glass card opener" data-act="openSnake"><span class="ico">🐍</span>
       <span class="grow"><strong>Змейка из сердечек</strong><small>8-bit мини-игра · можно вдвоём</small></span><b>›</b></button>
     <button class="glass card opener" data-act="openStart"><span class="ico">🎯</span>
@@ -815,11 +817,14 @@ const actions = {
   },
   posesOk: () => { game.adultOk = true; closeSheet(); posesOpen = true; render(); pour(true); },
   openArcade: () => { arcadeOpen = true; Arcade.mount($('#page-games')); },
-  closeArcade: () => { Arcade.stop(); Snake.stop(); arcadeOpen = false; render(); pour(false); },
+  closeArcade: () => { Arcade.stop(); Snake.stop(); City.stop(); arcadeOpen = false; render(); pour(false); },
   arcStart: () => Arcade.start(),
   arcRestart: () => Arcade.restart(),
   arcPlayers: b => Arcade.setPlayers(+b.dataset.n),
   arcMute: () => Arcade.toggleMute(),
+  openCity: () => { arcadeOpen = true; City.mount($('#page-games')); },
+  cityStart: () => City.start(),
+  cityRespawn: () => City.respawn(),
   arcOpt: b => Arcade.opt(b.dataset.k, b.dataset.v),
   arcWin: () => Arcade.win(),
   openSnake: () => { arcadeOpen = true; Snake.mount($('#page-games')); },
@@ -956,7 +961,7 @@ function goTab(name) {
   if (name === tab) return;
   const right = Object.keys(TABS).indexOf(name) > Object.keys(TABS).indexOf(tab);
   if (!dragging) nudge(right ? -7 : 7);
-  if (arcadeOpen) { Arcade.stop(); Snake.stop(); arcadeOpen = false; }
+  if (arcadeOpen) { Arcade.stop(); Snake.stop(); City.stop(); arcadeOpen = false; }
   Us.reset();
   gameOpen = cycleOpen = posesOpen = startOpen = false; start.picked = null; posePlay.card = null; gx.id = null; datesView = null;   // при уходе из раздела карточки закрываются
   tab = name; render(); window.scrollTo(0, 0);

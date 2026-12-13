@@ -258,3 +258,4 @@ textarea{width:100%;resize:vertical;font:inherit;color:inherit;background:rgba(v
 .snkpad{justify-content:center}.dpad{display:grid;grid-template-columns:repeat(3,72px);grid-template-rows:repeat(3,64px);gap:6px;touch-action:none}
 .dpad .u{grid-area:1/2}.dpad .l{grid-area:2/1}.dpad .r{grid-area:2/3}.dpad .d{grid-area:3/2}
 .dpad button{width:72px;height:64px}
+.citypad{align-items:flex-end}.citypad .acts{display:flex;flex-direction:column;gap:12px}.citypad .acts button{width:84px;height:84px;border-radius:50%;font-size:30px}

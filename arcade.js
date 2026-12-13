@@ -9,14 +9,28 @@ const Arcade = (() => {
 
   // ---- карта ----
   const isRoad = (tx, ty) => tx % 8 < 3 || ty % 8 < 3;
-  const blockPark = (bx, by) => hs(bx + 7, by + 3) < 0.25;
+  const LAYOUTS = [
+    { id: 'city', name: '🏙️ Центр', w: [0.2, 0.27, 0.35, 0.42] },
+    { id: 'resort', name: '🌴 Курорт', w: [0.3, 0.5, 0.6, 0.68] },
+    { id: 'old', name: '🏘️ Старый квартал', w: [0.05, 0.1, 0.2, 0.5] }
+  ];
+  let LAY = LAYOUTS[0];
+  const blockKind = (bx, by) => { const r = hs(bx + 7, by + 3), w = LAY.w; return r < w[0] ? 'park' : r < w[1] ? 'pond' : r < w[2] ? 'plaza' : r < w[3] ? 'market' : 'house'; };
+  const solidKind = (kind, tx, ty) => {
+    const ox = tx % 8, oy = ty % 8;
+    if (kind === 'park') return isTree(tx, ty);
+    if (kind === 'pond') return true;
+    if (kind === 'plaza') return ox >= 4 && ox <= 6 && oy >= 4 && oy <= 6;
+    if (kind === 'market') return ox === 4 || ox === 6;
+    return true;
+  };
   const isTree = (tx, ty) => hs(tx, ty) < 0.2;
   function solidAt(x, y) {
     const tx = Math.floor(x / T), ty = Math.floor(y / T);
     if (tx < 0 || ty < 0 || tx >= MAP || ty >= MAP) return true;
     if (isRoad(tx, ty)) return false;
     const bx = Math.floor(tx / 8), by = Math.floor(ty / 8);
-    return blockPark(bx, by) ? isTree(tx, ty) : true;
+    return solidKind(blockKind(bx, by), tx, ty);
   }
   const grassAt = (x, y) => { const tx = Math.floor(x / T), ty = Math.floor(y / T); return tx >= 0 && ty >= 0 && tx < MAP && ty < MAP && !isRoad(tx, ty); };
   const ROOF = ['#d6506f', '#5b86e0', '#e3a43f', '#7a64d8', '#3fa78f', '#c86a3c'];
@@ -26,7 +40,33 @@ const Arcade = (() => {
     { id: 'sunset', name: '🌇 Закат', need: 8, tint: '#ffb58a' },
     { id: 'night', name: '🌙 Ночь', need: 15, tint: '#5560a8' }
   ];
-  const getMap = id => maps[id] || (maps[id] = buildMap((THEMES.find(t => t.id === id) || THEMES[0]).tint));
+  const useLayout = () => { LAY = LAYOUTS.find(l => l.id === store.layout) || LAYOUTS[0]; };
+  const getMap = id => { useLayout(); const key = LAY.id + '|' + id; return maps[key] || (maps[key] = buildMap((THEMES.find(t => t.id === id) || THEMES[0]).tint)); };
+  const disc = (g, cx, cy, r, col) => { g.fillStyle = col; for (let dy = -r; dy <= r; dy++) { const w = Math.floor(Math.sqrt(r * r - dy * dy + 0.5)); g.fillRect(cx - w, cy + dy, 2 * w + 1, 1); } };
+  function drawSpecial(g, kind, x0, y0, bx, by) {
+    g.fillStyle = '#9a9ab2'; g.fillRect(x0, y0, 40, 40);
+    if (kind === 'pond') {
+      g.fillStyle = '#7c7c94'; g.fillRect(x0, y0, 40, 40);
+      g.fillStyle = '#2f74c0'; g.fillRect(x0 + 2, y0 + 2, 36, 36);
+      for (let i = 0; i < 36; i += 3) for (let j = 0; j < 36; j += 3) if (hs(i + x0, j + y0) < 0.22) { g.fillStyle = '#5aa0e0'; g.fillRect(x0 + 2 + i, y0 + 2 + j, 3, 1); }
+      for (let n = 0; n < 4; n++) { const px = x0 + 6 + Math.floor(hs(bx * 9 + n, by) * 26), py = y0 + 6 + Math.floor(hs(bx, by * 9 + n) * 26); disc(g, px, py, 2, '#3d9a55'); g.fillStyle = '#ff9fc4'; g.fillRect(px, py, 1, 1); }
+      g.fillStyle = '#8a5a30'; g.fillRect(x0 + 17, y0 + 33, 6, 5); g.fillStyle = '#6a4220'; g.fillRect(x0 + 17, y0 + 37, 6, 1);
+    } else if (kind === 'plaza') {
+      for (let i = 0; i < 40; i += 8) for (let j = 0; j < 40; j += 8) { g.fillStyle = ((i + j) / 8) % 2 ? '#d8c9a8' : '#c9b99a'; g.fillRect(x0 + i, y0 + j, 8, 8); }
+      disc(g, x0 + 20, y0 + 20, 13, '#8a8aa6'); disc(g, x0 + 20, y0 + 20, 11, '#4a9be0'); disc(g, x0 + 20, y0 + 20, 6, '#79bdf5'); disc(g, x0 + 20, y0 + 20, 2, '#ffffff');
+      g.fillStyle = '#fff'; g.fillRect(x0 + 19, y0 + 15, 2, 3);
+      for (const [dx, dy] of [[3, 3], [33, 3], [3, 33], [33, 33]]) { g.fillStyle = '#6a4a2a'; g.fillRect(x0 + dx, y0 + dy, 4, 4); g.fillStyle = '#2f7d41'; g.fillRect(x0 + dx + 1, y0 + dy - 1, 2, 2); }
+    } else {
+      g.fillStyle = '#b3a58c'; g.fillRect(x0, y0, 40, 40);
+      const A = ['#ff6f91', '#ffc83a', '#5ab8ff', '#8dd96a'];
+      for (const sx of [8, 24]) {
+        const c = A[Math.floor(hs(bx * 5 + sx, by) * A.length)];
+        for (let y = 0; y < 40; y += 4) { g.fillStyle = (y / 4) % 2 ? c : '#fff6e6'; g.fillRect(x0 + sx, y0 + y, 8, 4); }
+        g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(x0 + sx + 7, y0, 1, 40);
+      }
+      for (const [dx, dy] of [[1, 6], [17, 24], [33, 12], [34, 30]]) { g.fillStyle = '#8a5a30'; g.fillRect(x0 + dx, y0 + dy, 5, 5); g.fillStyle = '#c28a50'; g.fillRect(x0 + dx, y0 + dy, 5, 1); }
+    }
+  }
   function buildMap(tint) {
     const c = document.createElement('canvas'); c.width = c.height = PX;
     const g = c.getContext('2d');
@@ -42,7 +82,9 @@ const Arcade = (() => {
     }
     for (let by = 0; by < BLOCKS; by++) for (let bx = 0; bx < BLOCKS; bx++) {
       const x0 = bx * 64 + 24, y0 = by * 64 + 24;
-      if (blockPark(bx, by)) {
+      const kind = blockKind(bx, by);
+      if (kind === 'pond' || kind === 'plaza' || kind === 'market') drawSpecial(g, kind, x0, y0, bx, by);
+      else if (kind === 'park') {
         g.fillStyle = '#3d8c4a'; g.fillRect(x0, y0, 40, 40);
         for (let i = 0; i < 40; i += 4) for (let j = 0; j < 40; j += 4) if (hs(i + x0, j + y0) < 0.2) { g.fillStyle = '#4aa05a'; g.fillRect(x0 + i, y0 + j, 2, 2); }
         for (let ty = y0 / T; ty < y0 / T + 5; ty++) for (let tx = x0 / T; tx < x0 / T + 5; tx++) if (isTree(tx, ty)) {
@@ -84,7 +126,7 @@ const Arcade = (() => {
 
   let cv, ctx, wrap, over, raf = 0, last = 0, acc = 0, mounted = false;
   const keys = { left: false, right: false, gas: false, brake: false };
-  let store = { best: 0, bestD: 0, mute: false, theme: 'day', car: 0, mode: 'date' };
+  let store = { best: 0, bestD: 0, mute: false, theme: 'day', car: 0, mode: 'date', layout: 'city' };
   try { Object.assign(store, JSON.parse(localStorage.getItem(STORE)) || {}); } catch (e) { /* пусто */ }
   const persist = () => { try { localStorage.setItem(STORE, JSON.stringify(store)); } catch (e) { /* пусто */ } };
 
@@ -101,13 +143,14 @@ const Arcade = (() => {
     const horiz = Math.random() < 0.5, k = Math.floor(Math.random() * BLOCKS), off = 5 + Math.random() * 14, p = 6 + Math.random() * (PX - 12);
     return horiz ? { x: p, y: k * 64 + off } : { x: k * 64 + off, y: p };
   };
-  function newTraffic() {
+  function newTraffic(ax, ay) {
+    if (ax === undefined) { ax = car.x; ay = car.y; }
     for (let n = 0; n < 40; n++) {
       const d = Math.floor(Math.random() * 4), k = Math.floor(Math.random() * BLOCKS), p = 8 + Math.random() * (PX - 16);
       const lanePos = d === 0 ? k * 64 + 18 : d === 2 ? k * 64 + 6 : d === 1 ? k * 64 + 6 : k * 64 + 18;
       const horiz = d % 2 === 0, c = { d, sp: 0.45 + Math.random() * 0.35, col: TRAFFIC[Math.floor(Math.random() * TRAFFIC.length)], stun: 0, pass: '' };
       c.x = horiz ? p : lanePos; c.y = horiz ? lanePos : p; c.lx = c.x; c.ly = c.y;
-      if (Math.hypot(c.x - car.x, c.y - car.y) > 60) return c;
+      if (Math.hypot(c.x - ax, c.y - ay) > 60) return c;
     }
     return null;
   }
@@ -171,10 +214,11 @@ const Arcade = (() => {
     if (car.inv > 0) car.inv--;
   }
   const can = (d, k, j) => d === 0 ? k < BLOCKS - 1 : d === 2 ? k > 0 : d === 1 ? j < BLOCKS - 1 : j > 0;
-  function stepTraffic(c) {
+  function stepTraffic(c, list) {
+    list = list || traffic;
     if (c.stun > 0) { c.stun--; return; }
     const fx = DX[c.d], fy = DY[c.d];
-    for (const o of traffic) {
+    for (const o of list) {
       if (o === c) continue;
       const dx = o.x - c.x, dy = o.y - c.y, ahead = dx * fx + dy * fy, side = Math.abs(dx * fy - dy * fx);
       if (ahead > 0 && ahead < 11 && side < 6) return;
@@ -204,7 +248,7 @@ const Arcade = (() => {
   }
   function stepGame() {
     tick++;
-    traffic.forEach(stepTraffic);
+    traffic.forEach(c => stepTraffic(c));
     if (state !== 'play') return;
     stepCar();
     time -= 1 / 60;
@@ -356,6 +400,7 @@ const Arcade = (() => {
     const ghost = (() => { try { const g = Us.ghosts(); return (g.mine ? '👻 ваш призрак: ' + g.mine.score : '') + (g.theirs ? (g.mine ? ' · ' : '👻 ') + 'призрак партнёра: ' + g.theirs.score : ''); } catch (e) { return ''; } })();
     optsEl.innerHTML = `
       <p class="muted">Режим</p><div class="chips">${b('mode', 'date', '💕 Свидание', store.mode === 'date')}${b('mode', 'deliver', '📦 Доставка', store.mode === 'deliver')}</div>
+      <p class="muted">Карта</p><div class="chips">${LAYOUTS.map(l => b('layout', l.id, l.name, store.layout === l.id)).join('')}</div>
       <p class="muted">Город</p><div class="chips">${THEMES.map(t => b('theme', t.id, t.name + (okTheme(t) ? '' : ' 🔒' + t.need), store.theme === t.id, !okTheme(t))).join('')}</div>
       <p class="muted">Машина</p><div class="chips">${CARS.map(c => b('car', c.id, `<i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${c.c[0]};margin-right:4px"></i>${c.name}${okCar(c) ? '' : ' 🔒' + c.need}`, store.car === c.id, !okCar(c))).join('')}</div>
       <p class="muted" style="margin-top:6px">🔒 города открываются рекордом, машины — суммой очков во всех играх (сейчас ${unlock.total()}).${ghost ? '<br>' + ghost : ''}</p>`;
@@ -392,10 +437,15 @@ const Arcade = (() => {
 
   return {
     mount, stop,
+    kit: {
+      PX, T, W, H, DX, DY, clamp, hs, store, beep, solid: solidAt, grass: grassAt, getMap, useLayout, disc, roadSpot,
+      HEART, CAR, PALS, TRAFFIC, carColors, makeTraffic: newTraffic, stepTraffic
+    },
     start: () => { if (!mounted) return; if (players === 2 && state !== 'over') { turn = 0; scores = [0, 0]; } startRun(); beep(520, 0.07, 'square', 0.04, 780); },
     opt: (k, v) => {
       if (state === 'play') return;
       if (k === 'mode') store.mode = v === 'deliver' ? 'deliver' : 'date';
+      if (k === 'layout') { const l = LAYOUTS.find(x => x.id === v); if (l) store.layout = l.id; }
       if (k === 'theme') { const t = THEMES.find(x => x.id === v); if (t && okTheme(t)) store.theme = t.id; }
       if (k === 'car') { const c = CARS[+v]; if (c && okCar(c)) store.car = c.id; }
       persist(); mapCanvas = getMap(store.theme); titleScreen();

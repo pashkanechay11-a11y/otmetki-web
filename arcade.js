@@ -20,8 +20,14 @@ const Arcade = (() => {
   }
   const grassAt = (x, y) => { const tx = Math.floor(x / T), ty = Math.floor(y / T); return tx >= 0 && ty >= 0 && tx < MAP && ty < MAP && !isRoad(tx, ty); };
   const ROOF = ['#d6506f', '#5b86e0', '#e3a43f', '#7a64d8', '#3fa78f', '#c86a3c'];
-  let mapCanvas = null;
-  function buildMap() {
+  let mapCanvas = null; const maps = {};
+  const THEMES = [
+    { id: 'day', name: '☀️ День', need: 0, tint: null },
+    { id: 'sunset', name: '🌇 Закат', need: 8, tint: '#ffb58a' },
+    { id: 'night', name: '🌙 Ночь', need: 15, tint: '#5560a8' }
+  ];
+  const getMap = id => maps[id] || (maps[id] = buildMap((THEMES.find(t => t.id === id) || THEMES[0]).tint));
+  function buildMap(tint) {
     const c = document.createElement('canvas'); c.width = c.height = PX;
     const g = c.getContext('2d');
     g.fillStyle = '#34344a'; g.fillRect(0, 0, PX, PX);                    // асфальт
@@ -55,6 +61,7 @@ const Arcade = (() => {
         g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(x0 + 10, y0 + 10, 8, 6); g.fillRect(x0 + 22, y0 + 20, 8, 8);
       }
     }
+    if (tint) { g.globalCompositeOperation = 'multiply'; g.fillStyle = tint; g.fillRect(0, 0, PX, PX); }
     return c;
   }
 
@@ -63,18 +70,31 @@ const Arcade = (() => {
   const HEART = ['.xx.xx.', 'xxxxxxx', 'xxxxxxx', '.xxxxx.', '..xxx..', '...x...'];
   const GIFT = ['..x.x..', '.xx.xx.', 'rrrrrrr', 'rrrwrrr', 'rrrwrrr', 'rrrwrrr', 'rrrrrrr'];
   const carColors = body => ({ P: body[0], p: body[1], D: '#15151f', W: '#8fd0ff', Y: '#fff3a0', R: '#ff3b3b' });
-  const PLAYER = carColors(['#ff4f9a', '#ff8cc0']);
+  const CARS = [
+    { id: 0, name: 'Розовая', need: 0, c: ['#ff4f9a', '#ff8cc0'] },
+    { id: 1, name: 'Синяя', need: 30, c: ['#2f7bff', '#7fb0ff'] },
+    { id: 2, name: 'Золотая', need: 80, c: ['#ffc83a', '#ffe38a'] },
+    { id: 3, name: 'Мятная', need: 150, c: ['#2fd6a0', '#8cf0d0'] },
+    { id: 4, name: 'Фиолетовая', need: 250, c: ['#9a5cff', '#c9a8ff'] }
+  ];
+  const PALS = CARS.map(c => carColors(c.c));
+  const GHOST_ME = carColors(['#ffffff', '#dfe6ff']), GHOST_PARTNER = carColors(['#59f0ff', '#b4f8ff']);
+  const HOUSE = ['...rr...', '..rrrr..', '.rrrrrr.', 'rrrrrrrr', 'wwwwwwww', 'wwbbwwdw', 'wwbbwwdw'], HP2 = { r: '#ff4f6d', w: '#fff1d6', b: '#5ab8ff', d: '#7a4a2a' };
   const TRAFFIC = [['#4f8dff', '#8cb4ff'], ['#ffb15c', '#ffd199'], ['#8dff7a', '#c1ffb5'], ['#c28bff', '#dcbcff'], ['#f2f2f2', '#ffffff']].map(carColors);
 
   let cv, ctx, wrap, over, raf = 0, last = 0, acc = 0, mounted = false;
   const keys = { left: false, right: false, gas: false, brake: false };
-  let store = { best: 0, mute: false };
+  let store = { best: 0, bestD: 0, mute: false, theme: 'day', car: 0, mode: 'date' };
   try { Object.assign(store, JSON.parse(localStorage.getItem(STORE)) || {}); } catch (e) { /* пусто */ }
   const persist = () => { try { localStorage.setItem(STORE, JSON.stringify(store)); } catch (e) { /* пусто */ } };
 
   // ---- состояние игры ----
   let state = 'title', car, traffic = [], pickups = [], score = 0, time = 60, shake = 0, tick = 0, camX = 0, camY = 0, pop = [];
   let players = 1, turn = 0, scores = [0, 0];
+  let deliv = { stage: 0, home: null }, rec = [], frames = 0, ghosts = { mine: null, theirs: null };
+  const unlock = { best: () => Math.max(store.best, store.bestD || 0), total: () => { try { return Us.stats().total || 0; } catch (e) { return 0; } } };
+  const okTheme = t => unlock.best() >= t.need, okCar = c => unlock.total() >= c.need;
+  const bestNow = () => store.mode === 'deliver' ? store.bestD : store.best;
 
   function resetCar() { car = { x: 140, y: 140, a: 0, v: 0, inv: 0 }; }
   const roadSpot = () => {
@@ -94,13 +114,29 @@ const Arcade = (() => {
   function spawnPickup() {
     for (let n = 0; n < 30; n++) {
       const s = roadSpot();
-      if (Math.hypot(s.x - car.x, s.y - car.y) > 50 && !solidAt(s.x, s.y)) { pickups.push({ x: s.x, y: s.y, gift: Math.random() < 0.16, t: Math.random() * 6 }); return; }
+      if (Math.hypot(s.x - car.x, s.y - car.y) > 50 && !solidAt(s.x, s.y)) { pickups.push({ x: s.x, y: s.y, gift: store.mode === 'deliver' || Math.random() < 0.16, t: Math.random() * 6 }); return; }
     }
   }
+  function farSpot() {
+    for (let n = 0; n < 60; n++) { const s = roadSpot(); if (Math.hypot(s.x - car.x, s.y - car.y) > 100 && !solidAt(s.x, s.y)) return s; }
+    return roadSpot();
+  }
+  function loadGhosts() {
+    const dec = g => { if (!g || !g.p) return null; const pts = String(g.p).split(' ').map(q => q.split(',').map(Number)).filter(q => q.length === 2 && isFinite(q[0]) && isFinite(q[1])); return pts.length > 3 ? pts : null; };
+    let g = { mine: null, theirs: null }; try { g = Us.ghosts(); } catch (e) { /* без раздела «Вместе» */ }
+    ghosts = { mine: dec(g.mine), theirs: dec(g.theirs) };
+  }
+  function ghostPos(pts) {
+    const f = frames / 12, i = Math.floor(f); if (i >= pts.length - 1) return null;
+    const a = pts[i], b = pts[i + 1], k = f - i;
+    return { x: a[0] + (b[0] - a[0]) * k, y: a[1] + (b[1] - a[1]) * k, a: Math.atan2(b[1] - a[1], b[0] - a[0]) };
+  }
   function startRun() {
-    resetCar(); traffic = []; pickups = []; pop = []; score = 0; time = 60; shake = 0;
+    mapCanvas = getMap(store.theme);
+    resetCar(); traffic = []; pickups = []; pop = []; score = 0; time = 60; shake = 0; rec = []; frames = 0; deliv = { stage: 0, home: null };
+    loadGhosts();
     for (let i = 0; i < 7; i++) { const c = newTraffic(); if (c) traffic.push(c); }
-    for (let i = 0; i < 5; i++) spawnPickup();
+    for (let i = 0; i < (store.mode === 'deliver' ? 1 : 5); i++) spawnPickup();
     state = 'play'; hideOver();
   }
 
@@ -172,6 +208,8 @@ const Arcade = (() => {
     if (state !== 'play') return;
     stepCar();
     time -= 1 / 60;
+    if (frames % 12 === 0 && rec.length < 800) rec.push(Math.round(car.x) + ',' + Math.round(car.y));
+    frames++;
     for (const c of traffic) {
       if (car.inv <= 0 && c.stun <= 0 && Math.hypot(c.x - car.x, c.y - car.y) < 7) {
         time = Math.max(0, time - 3); car.inv = 70; c.stun = 50; car.v = -car.v * 0.4 - 0.3; shake = 8;
@@ -181,12 +219,21 @@ const Arcade = (() => {
     for (let i = pickups.length - 1; i >= 0; i--) {
       const p = pickups[i];
       if (Math.hypot(p.x - car.x, p.y - car.y) < 8) {
+        if (store.mode === 'deliver') {
+          pickups.splice(i, 1); deliv = { stage: 1, home: farSpot() };
+          pop.push({ x: p.x, y: p.y - 6, t: 40, s: '+🎁' }); beep(660, 0.08, 'square', 0.04, 1320); continue;
+        }
         const add = p.gift ? 3 : 1;
         score += add; time = Math.min(99, time + (p.gift ? 5 : 2));
         pop.push({ x: p.x, y: p.y - 6, t: 36, s: '+' + add });
         pickups.splice(i, 1); spawnPickup(); beep(p.gift ? 660 : 880, 0.08, 'square', 0.04, p.gift ? 1320 : 1320);
         if (score % 5 === 0 && traffic.length < 12) { const c = newTraffic(); if (c) traffic.push(c); }
       }
+    }
+    if (store.mode === 'deliver' && deliv.stage === 1 && Math.hypot(deliv.home.x - car.x, deliv.home.y - car.y) < 10) {
+      score += 3; time = Math.min(99, time + 8); deliv = { stage: 0, home: null }; spawnPickup();
+      pop.push({ x: car.x, y: car.y - 8, t: 40, s: '+3' }); beep(880, 0.12, 'square', 0.05, 1760);
+      if (traffic.length < 12) { const c = newTraffic(); if (c) traffic.push(c); }
     }
     pop.forEach(p => p.t--); pop = pop.filter(p => p.t > 0);
     if (shake > 0) shake -= 0.5;
@@ -196,11 +243,19 @@ const Arcade = (() => {
   // ---- конец раунда ----
   function finish() {
     state = 'over'; car.v = 0;
-    const s = score, newBest = s > store.best;
-    if (newBest) { store.best = s; persist(); }
+    const s = score, bk = store.mode === 'deliver' ? 'bestD' : 'best', newBest = s > (store[bk] || 0);
+    if (newBest) { store[bk] = s; }
+    persist();
+    try { Us.played('drive', s); } catch (e) { /* нет раздела */ }
+    if (players === 1 && store.mode === 'date' && rec.length > 5) {
+      try { const g = Us.ghosts().mine; if (!g || s > (g.score || 0)) Us.saveGhost({ score: s, theme: store.theme, p: rec.join(' ') }); } catch (e) { /* без призрака */ }
+    }
+    const fresh = [THEMES.filter(t => t.need && !okThemeBefore(t) && okTheme(t)).map(t => t.name), CARS.filter(c => c.need && !okCarBefore(c) && okCar(c)).map(c => c.name + ' машина')].flat();
+    const gain = fresh.length ? `<p>🎉 Открыто: ${fresh.join(', ')}</p>` : '';
+    snapUnlocks();
     beep(440, 0.4, 'square', 0.05, 110);
     if (players === 1) {
-      showOver(`<h3>ВРЕМЯ!</h3><p>Очки: <b>${s}</b></p><p>${newBest ? '🏆 Новый рекорд!' : 'Рекорд: ' + store.best}</p>
+      showOver(`<h3>ВРЕМЯ!</h3><p>Очки: <b>${s}</b></p><p>${newBest ? '🏆 Новый рекорд!' : 'Рекорд: ' + store[bk]}</p>${gain}
         <button class="arcbtn" data-act="arcStart">ЕЩЁ РАЗ</button>`);
     } else if (turn === 0) {
       scores[0] = s; turn = 1;
@@ -208,16 +263,20 @@ const Arcade = (() => {
     } else {
       scores[1] = s;
       const [a, b] = scores, res = a === b ? 'Ничья! 🤝' : `Победил игрок ${a > b ? 1 : 2}! 🏆<br><small>Победитель загадывает желание 😉</small>`;
-      showOver(`<h3>${a} : ${b}</h3><p>${res}</p><button class="arcbtn" data-act="arcRestart">ЗАНОВО</button>`);
+      showOver(`<h3>${a} : ${b}</h3><p>${res}</p>${gain}${a !== b && typeof Us !== 'undefined' ? '<button class="arcbtn" data-act="arcWin">🏆 ЗАПИСАТЬ ПОБЕДУ</button>' : ''}<button class="arcbtn" data-act="arcRestart">ЗАНОВО</button>`);
     }
   }
+  let seenT = {}, seenC = {};
+  function snapUnlocks() { THEMES.forEach(t => { seenT[t.id] = okTheme(t); }); CARS.forEach(c => { seenC[c.id] = okCar(c); }); }
+  const okThemeBefore = t => !!seenT[t.id], okCarBefore = c => !!seenC[c.id];
   function showOver(html) { over.innerHTML = html; over.hidden = false; }
   function hideOver() { over.hidden = true; }
   function titleScreen() {
     state = 'title'; resetCar(); if (!traffic.length) for (let i = 0; i < 6; i++) { const c = newTraffic(); if (c) traffic.push(c); }
-    showOver(`<h3>LOVE DRIVE</h3><p>Собирайте ❤ и 🎁<br>Не врезайтесь в машины<br>60 секунд</p>
+    renderOpts();
+    showOver(`<h3>LOVE DRIVE</h3><p>${store.mode === 'deliver' ? 'Подберите 🎁 и довезите до 🏠<br>Стрелка покажет путь' : 'Собирайте ❤ и 🎁<br>Не врезайтесь в машины'}<br>60 секунд</p>
       <div class="arcplayers"><button class="arcbtn ${players === 1 ? 'sel' : ''}" data-act="arcPlayers" data-n="1">1 ИГРОК</button><button class="arcbtn ${players === 2 ? 'sel' : ''}" data-act="arcPlayers" data-n="2">ВДВОЁМ</button></div>
-      <button class="arcbtn" data-act="arcStart">СТАРТ</button><p class="best">Рекорд: ${store.best}</p>`);
+      <button class="arcbtn" data-act="arcStart">СТАРТ</button><p class="best">Рекорд: ${bestNow() || 0}</p>`);
   }
 
   // ---- рисование ----
@@ -245,15 +304,27 @@ const Arcade = (() => {
       if (p.gift) flat(GIFT, GP, Math.round(p.x - camX - 3), Math.round(p.y - camY - 3 + bob));
       else flat(HEART, HP, Math.round(p.x - camX - 3), Math.round(p.y - camY - 3 + bob));
     }
+    if (state === 'play' || state === 'over') for (const [pts, pal] of [[ghosts.theirs, GHOST_PARTNER], [ghosts.mine, GHOST_ME]]) {
+      if (!pts || store.mode !== 'date' || state !== 'play') continue;
+      const g = ghostPos(pts); if (g) { ctx.globalAlpha = 0.5; sprite(CAR, pal, g.x - camX, g.y - camY, g.a); ctx.globalAlpha = 1; }
+    }
+    if (store.mode === 'deliver' && deliv.home) flat(HOUSE, HP2, Math.round(deliv.home.x - camX - 4), Math.round(deliv.home.y - camY - 4 + Math.sin(tick / 8) * 1.5));
+    if (store.mode === 'deliver' && state === 'play') {
+      const tg = deliv.stage ? deliv.home : pickups[0];
+      if (tg) { const dx = tg.x - car.x, dy = tg.y - car.y, d = Math.hypot(dx, dy);
+        if (d > 30) { const an = Math.atan2(dy, dx), ax = car.x - camX + Math.cos(an) * 24, ay = car.y - camY + Math.sin(an) * 24;
+          ctx.fillStyle = deliv.stage ? '#ffe45c' : '#ff6fb5'; ctx.beginPath();
+          ctx.moveTo(ax + Math.cos(an) * 4, ay + Math.sin(an) * 4); ctx.lineTo(ax + Math.cos(an + 2.5) * 3.5, ay + Math.sin(an + 2.5) * 3.5); ctx.lineTo(ax + Math.cos(an - 2.5) * 3.5, ay + Math.sin(an - 2.5) * 3.5); ctx.fill(); } }
+    }
     for (const c of traffic) sprite(CAR, c.col, c.x - camX, c.y - camY, c.d * Math.PI / 2);
-    sprite(CAR, PLAYER, car.x - camX, car.y - camY, car.a, car.inv > 0);
+    sprite(CAR, PALS[store.car] || PALS[0], car.x - camX, car.y - camY, car.a, car.inv > 0);
     ctx.restore();
     ctx.font = 'bold 8px monospace'; ctx.textBaseline = 'top';
     for (const p of pop) { ctx.fillStyle = p.s[0] === '+' ? '#8dff7a' : '#ff5a5a'; ctx.fillText(p.s, Math.round(p.x - camX) - 4, Math.round(p.y - camY - (40 - p.t) / 3)); }
     ctx.fillStyle = 'rgba(10,8,30,.78)'; ctx.fillRect(0, 0, W, 11);
     ctx.fillStyle = '#fff'; ctx.fillText('ОЧКИ ' + score, 3, 2);
     ctx.fillStyle = time < 10 && (tick >> 3) % 2 ? '#ff5a5a' : '#ffe45c'; ctx.fillText('ВРЕМЯ ' + Math.ceil(time), 62, 2);
-    ctx.fillStyle = '#9fb0ff'; ctx.fillText('РЕК ' + store.best, 118, 2);
+    ctx.fillStyle = '#9fb0ff'; ctx.fillText('РЕК ' + (bestNow() || 0), 118, 2);
   }
 
   function loop(ts) {
@@ -278,6 +349,17 @@ const Arcade = (() => {
     });
   }
 
+  let optsEl = null;
+  function renderOpts() {
+    if (!optsEl) return;
+    const b = (k, v, label, on, lock) => `<button class="btn ${on ? 'primary' : ''}" data-act="arcOpt" data-k="${k}" data-v="${v}" ${lock ? 'disabled' : ''}>${label}</button>`;
+    const ghost = (() => { try { const g = Us.ghosts(); return (g.mine ? '👻 ваш призрак: ' + g.mine.score : '') + (g.theirs ? (g.mine ? ' · ' : '👻 ') + 'призрак партнёра: ' + g.theirs.score : ''); } catch (e) { return ''; } })();
+    optsEl.innerHTML = `
+      <p class="muted">Режим</p><div class="chips">${b('mode', 'date', '💕 Свидание', store.mode === 'date')}${b('mode', 'deliver', '📦 Доставка', store.mode === 'deliver')}</div>
+      <p class="muted">Город</p><div class="chips">${THEMES.map(t => b('theme', t.id, t.name + (okTheme(t) ? '' : ' 🔒' + t.need), store.theme === t.id, !okTheme(t))).join('')}</div>
+      <p class="muted">Машина</p><div class="chips">${CARS.map(c => b('car', c.id, `<i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${c.c[0]};margin-right:4px"></i>${c.name}${okCar(c) ? '' : ' 🔒' + c.need}`, store.car === c.id, !okCar(c))).join('')}</div>
+      <p class="muted" style="margin-top:6px">🔒 города открываются рекордом, машины — суммой очков во всех играх (сейчас ${unlock.total()}).${ghost ? '<br>' + ghost : ''}</p>`;
+  }
   function mount(el) {
     stop();
     el.innerHTML = `
@@ -288,10 +370,12 @@ const Arcade = (() => {
         <div class="lr"><button data-hold="left" aria-label="Влево">◀</button><button data-hold="right" aria-label="Вправо">▶</button></div>
         <div class="ud"><button data-hold="brake" aria-label="Тормоз">▼</button><button data-hold="gas" aria-label="Газ">▲</button></div>
       </div>
+      <div class="arcopts" id="arcOpts"></div>
       <p class="muted" style="margin:12px 4px">Газ и тормоз справа, руль слева. На компьютере: стрелки или WASD. Столкновение отнимает 3 секунды, ❤ добавляет 2, 🎁 добавляет 5.</p>`;
     cv = el.querySelector('#arc'); ctx = cv.getContext('2d'); ctx.imageSmoothingEnabled = false;
     over = el.querySelector('#arcOver'); wrap = el;
-    mapCanvas = mapCanvas || buildMap();
+    optsEl = el.querySelector('#arcOpts'); if (!THEMES.some(t => t.id === store.theme && okTheme(t))) store.theme = 'day'; if (!CARS[store.car] || !okCar(CARS[store.car])) store.car = 0;
+    mapCanvas = getMap(store.theme); snapUnlocks();
     holdHandlers(el);
     document.addEventListener('keydown', kd); document.addEventListener('keyup', ku);
     window.addEventListener('blur', release);
@@ -301,7 +385,7 @@ const Arcade = (() => {
   }
   function stop() {
     if (!mounted) return;
-    cancelAnimationFrame(raf); raf = 0; mounted = false; release();
+    cancelAnimationFrame(raf); raf = 0; mounted = false; release(); optsEl = null;
     document.removeEventListener('keydown', kd); document.removeEventListener('keyup', ku);
     window.removeEventListener('blur', release);
   }
@@ -309,6 +393,14 @@ const Arcade = (() => {
   return {
     mount, stop,
     start: () => { if (!mounted) return; if (players === 2 && state !== 'over') { turn = 0; scores = [0, 0]; } startRun(); beep(520, 0.07, 'square', 0.04, 780); },
+    opt: (k, v) => {
+      if (state === 'play') return;
+      if (k === 'mode') store.mode = v === 'deliver' ? 'deliver' : 'date';
+      if (k === 'theme') { const t = THEMES.find(x => x.id === v); if (t && okTheme(t)) store.theme = t.id; }
+      if (k === 'car') { const c = CARS[+v]; if (c && okCar(c)) store.car = c.id; }
+      persist(); mapCanvas = getMap(store.theme); titleScreen();
+    },
+    win: () => { try { Us.recordWin({ game: 'Love Drive' }); } catch (e) { /* нет раздела */ } },
     restart: () => { turn = 0; scores = [0, 0]; startRun(); },
     setPlayers: n => { players = n === 2 ? 2 : 1; turn = 0; scores = [0, 0]; titleScreen(); },
     toggleMute: () => { store.mute = !store.mute; persist(); const b = document.getElementById('arcMute'); if (b) b.textContent = store.mute ? '🔇' : '🔊'; },

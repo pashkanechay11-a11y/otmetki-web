@@ -8,13 +8,14 @@ const defaults = () => ({
   ],
   log: {},       // дата -> { id: количество }
   period: [],    // отмеченные дни месячных
-  cfg: { cycle: 28, length: 5, luteal: 14, blur: 18, style: 'glass', theme: 'dark', palette: 'violet', notify: false, notifyTime: '09:00', notifyDays: 3 },
+  cfg: { cycle: 28, length: 5, luteal: 14, blur: 18, style: 'glass', theme: 'dark', palette: 'violet', notify: false, notifyTime: '09:00', notifyDays: 3, partnerNotify: false },
   custom: [],    // свои карточки игры: { mode, type, text }
   people: [],    // дни рождения: { id, name, date, gifts, secret }
   self: {},      // даты двоих: ключ (uid | 'local' | 'partner') -> { date }
   wishes: [],    // вишлист: { id, by, title, price, url, note, imgs }
   reserved: {},  // «подарю» — только на этом устройстве
-  together: ''   // дата начала отношений (общая для пары)
+  together: '',  // дата начала отношений (общая для пары)
+  us: Us.blank() // вкладка «Вместе»: желания, дневник, капсулы, мечты, призы
 });
 
 const okDate = s => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s);
@@ -67,7 +68,8 @@ function normalize(d) {
     self: cleanSelf(d.self),
     wishes: Array.isArray(d.wishes) ? d.wishes.map(cleanWish).filter(Boolean) : [],
     reserved: d.reserved && typeof d.reserved === 'object' ? d.reserved : {},
-    together: okDate(d.together) ? d.together : ''
+    together: okDate(d.together) ? d.together : '',
+    us: Us.clean(d.us)
   };
 }
 let state;
@@ -135,6 +137,7 @@ function syncItems() {
   if (IMG.ok) IMG.cache.forEach((v, k) => { if (state.wishes.some(w => w.imgs.includes(k))) m['img_' + k] = v; });
   m.cfg = jstr({ cycle: state.cfg.cycle, length: state.cfg.length, luteal: state.cfg.luteal });
   if (state.together) m.tog = jstr({ date: state.together });
+  Us.items(m);
   return m;
 }
 function applyRemote(id, val) {
@@ -142,6 +145,7 @@ function applyRemote(id, val) {
   let v = null;
   if (kind === 'img') v = val;          // фото — это строка data:, а не JSON
   else try { v = val === null ? null : JSON.parse(val); } catch (e) { return; }
+  if (Us.apply(kind, key, v)) return;
   if (kind === 'act') {
     if (!/^\w+$/.test(key)) return;
     state.activities = state.activities.filter(a => a.id !== key);
@@ -151,6 +155,7 @@ function applyRemote(id, val) {
   } else if (kind === 'log' && DATE_RE.test(key)) {
     const day = {};
     if (v && typeof v === 'object') Object.keys(v).forEach(k => { if (/^\w+$/.test(k) && Number(v[k]) > 0) day[k] = Math.min(999, Number(v[k])); });
+    Us.logChange(key, state.log[key], day);
     if (Object.keys(day).length) state.log[key] = day; else delete state.log[key];
   } else if (kind === 'per' && DATE_RE.test(key)) {
     state.period = state.period.filter(d => d !== key);
@@ -448,7 +453,9 @@ function renderGames() {
     <button class="glass card opener" data-act="openPoses"><span class="ico">🔥</span>
       <span class="grow"><strong>Позы</strong><small>18+ · лёгкий, средний и хардкор</small></span><b>›</b></button>
     <button class="glass card opener" data-act="openArcade"><span class="ico">🚗</span>
-      <span class="grow"><strong>Love Drive</strong><small>8-bit мини-игра · можно вдвоём</small></span><b>›</b></button>
+      <span class="grow"><strong>Love Drive</strong><small>8-bit · города, машины, доставка, призрак</small></span><b>›</b></button>
+    <button class="glass card opener" data-act="openSnake"><span class="ico">🐍</span>
+      <span class="grow"><strong>Змейка из сердечек</strong><small>8-bit мини-игра · можно вдвоём</small></span><b>›</b></button>
     <button class="glass card opener" data-act="openStart"><span class="ico">🎯</span>
       <span class="grow"><strong>С какой позы начнём?</strong><small>18+ · выбираете из трёх вариантов</small></span><b>›</b></button>${
       DECKS.concat(DICE).map(g => `<button class="glass card opener" data-act="openGx" data-id="${g.id}"><span class="ico">${g.ico}</span>
@@ -474,7 +481,7 @@ function renderGames() {
       <button class="btn wide" data-act="newCard">➕ Добавить карточку</button></div>`;
 }
 
-const TABS = { moments: 'Моменты', calendar: 'Календарь', dates: 'Даты', games: 'Игры', settings: 'Настройки' };
+const TABS = { moments: 'Моменты', calendar: 'Календарь', dates: 'Даты', us: 'Вместе', games: 'Игры', settings: 'Настройки' };
 function render() {
   const names = TABS;
   $('#title').textContent = names[tab];
@@ -483,7 +490,7 @@ function render() {
   $('.pill').style.transform = `translateX(${Object.keys(names).indexOf(tab) * 100}%)`;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   document.documentElement.style.setProperty('--blur', state.cfg.blur + 'px');
-  ({ moments: renderMoments, calendar: renderCalendar, dates: renderDates, games: renderGames, settings: renderSettings })[tab]();
+  ({ moments: renderMoments, calendar: renderCalendar, dates: renderDates, us: Us.render, games: renderGames, settings: renderSettings })[tab]();
 }
 
 function openSheet(html) { $('#sheet').innerHTML = html; $('#sheet').hidden = $('#shade').hidden = false; }
@@ -520,7 +527,7 @@ function migrateLocal(uid) {
   if (!uid) return;
   state.wishes.forEach(w => { if (w.by === 'local') w.by = uid; });
   if (state.self.local && !state.self[uid]) state.self[uid] = state.self.local;
-  delete state.self.local; save();
+  delete state.self.local; Us.migrate(uid); save();
 }
 function parseDay(s) {
   const m = /^\s*(\d{1,2})[.,\/\- ](\d{1,2})(?:[.,\/\- ](\d{4}))?\s*$/.exec(String(s));
@@ -561,6 +568,10 @@ function buildReminders() {
           text: (n.age ? 'Исполняется ' + n.age + '.' : '') + idea });
       });
     }
+  });
+  Us.reminders((date, off, title, text) => {
+    const dt = parse(date); dt.setDate(dt.getDate() - off); dt.setHours(hh, mm, 0, 0);
+    if (dt.getTime() > Date.now()) out.push({ when: dt.getTime(), title, text });
   });
   if (state.together) Cycle.upcoming(state.together, today(), 8).forEach(ev => {
     [0, c.notifyDays].filter((x, i, a) => a.indexOf(x) === i).forEach(off => {
@@ -804,11 +815,20 @@ const actions = {
   },
   posesOk: () => { game.adultOk = true; closeSheet(); posesOpen = true; render(); pour(true); },
   openArcade: () => { arcadeOpen = true; Arcade.mount($('#page-games')); },
-  closeArcade: () => { Arcade.stop(); arcadeOpen = false; render(); pour(false); },
+  closeArcade: () => { Arcade.stop(); Snake.stop(); arcadeOpen = false; render(); pour(false); },
   arcStart: () => Arcade.start(),
   arcRestart: () => Arcade.restart(),
   arcPlayers: b => Arcade.setPlayers(+b.dataset.n),
   arcMute: () => Arcade.toggleMute(),
+  arcOpt: b => Arcade.opt(b.dataset.k, b.dataset.v),
+  arcWin: () => Arcade.win(),
+  openSnake: () => { arcadeOpen = true; Snake.mount($('#page-games')); },
+  snkStart: () => Snake.start(),
+  snkRestart: () => Snake.restart(),
+  snkPlayers: b => Snake.setPlayers(+b.dataset.n),
+  snkMute: () => Snake.toggleMute(),
+  snkOpt: b => Snake.opt(b.dataset.v),
+  snkWin: () => Snake.win(),
   openStart: () => {
     if (!game.adultOk) return adultSheet('startOk', '');
     start.opts = []; startOpen = true; startDeal(); pour(true);
@@ -936,7 +956,8 @@ function goTab(name) {
   if (name === tab) return;
   const right = Object.keys(TABS).indexOf(name) > Object.keys(TABS).indexOf(tab);
   if (!dragging) nudge(right ? -7 : 7);
-  if (arcadeOpen) { Arcade.stop(); arcadeOpen = false; }
+  if (arcadeOpen) { Arcade.stop(); Snake.stop(); arcadeOpen = false; }
+  Us.reset();
   gameOpen = cycleOpen = posesOpen = startOpen = false; start.picked = null; posePlay.card = null; gx.id = null; datesView = null;   // при уходе из раздела карточки закрываются
   tab = name; render(); window.scrollTo(0, 0);
   pour(right);
@@ -1018,12 +1039,14 @@ window.handleBack = () => {
   if (posesOpen) { actions.closePoses(); return true; }
   if (gameOpen) { actions.closeGame(); return true; }
   if (cycleOpen) { actions.closeCycle(); return true; }
+  if (tab === 'us' && Us.back()) return true;
   if (tab !== 'moments') { goTab('moments'); return true; }
   return false;
 };
+Object.assign(actions, Us.actions);
 const syncStart = () => Sync.init({
   items: syncItems, apply: applyRemote, skip: id => id.startsWith('img_') && !IMG.ok,
-  changed: () => { persist(); if ($('#sheet').hidden && !document.activeElement.matches('input,textarea')) render(); },
+  changed: () => { persist(); Us.flush(); if ($('#sheet').hidden && !document.activeElement.matches('input,textarea')) render(); },
   status: refreshSyncUI,
   beforeJoin: () => { state.activities = []; }   // набор отметок берём у пары
 });

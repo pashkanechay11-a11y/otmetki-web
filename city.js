@@ -1,36 +1,31 @@
-/* Свободный город: большой открытый мир Love Drive. Четыре города, между ними трасса и два леса с хижинами,
-   озёрами и животными. Ходите пешком, угоняйте любую машину, находите оружие и стреляйте.
+/* Свободный город: огромный открытый мир Love Drive. Шесть разных городов, парк любви, порт, пляжи, ферма, лес, снег и пустыня.
+   Две трассы, смена дня и ночи. Ходите пешком, угоняйте любую машину, находите оружие и стреляйте.
    Всё мультяшное: прохожие и животные падают в нокаут (звёздочки), машины взрываются от нескольких попаданий.
-   Использует карту городов и трафик из Arcade (Arcade.kit). */
+   Мир строит World (world.js), города и трафик берутся из Arcade (Arcade.kit). */
 const City = (() => {
   const K = () => Arcade.kit;
-  const T = 8, WT = 120, HT = 96, WPX = WT * T, HPX = HT * T;
-  const HWY = { y: 344, h: 80 };
-  const FORESTS = [{ x: 344, y: 0, w: 272, h: 344, name: 'ТИХИЙ ЛЕС' }, { x: 344, y: 424, w: 272, h: 344, name: 'ГЛУХАЯ ЧАЩА' }];
-  const TOWNS = [
-    { name: 'СЕРДЕЧНАЯ ГАВАНЬ', ox: 0, oy: 0, lay: null, seed: 0 },
-    { name: 'УЮТНЫЙ ХОЛМ', ox: 616, oy: 0, lay: 'resort', seed: 5 },
-    { name: 'ЛУННЫЙ БЕРЕГ', ox: 0, oy: 424, lay: 'old', seed: 9 },
-    { name: 'ТЁПЛЫЕ КЛЮЧИ', ox: 616, oy: 424, lay: 'city', seed: 13 }
-  ];
-  const TW = 344;
-  const PED_T = 8, TRAF_T = 5, HW_N = 10, ANI_T = 7;
+  const T = 8;
+  const TRAF_T = 5, HW_N = 9, ANI_T = 6;
   let cv, ctx, over, raf = 0, last = 0, acc = 0, mounted = false, tick = 0, state = 'title';
-  let me, veh, traffic, cars, peds, animals, bullets, items, fx, booms, wrecks, pops, stats, shake, spawnT, banner, zone;
-  let world = null, solid = null, slow = null, mini = null;
-  const keys = { left: false, right: false, up: false, down: false, fire: false };
+  let W_, me, veh, traffic, cars, peds, animals, bullets, items, fx, booms, wrecks, pops, stats, shake, spawnT, banner, zone, clock;
+  const keys = { left: false, right: false, up: false, down: false, fire: false, ax: 0, ay: 0 };
   let act = false;
+  let pref = { ctl: 'stick' };
+  try { Object.assign(pref, JSON.parse(localStorage.getItem('nm-city')) || {}); } catch (e) { /* пусто */ }
 
   const PED = ['.hhh.', '.sss.', 'ccccc', 'scccs', '.ccc.', '.ppp.'];
   const LEG = [['.p.p.'], ['..pp.']];
   const LYING = ['hsccppp', 'hsccppp'];
-  const RABBIT = ['...w.', '..www', 'wwwwp', '.w.w.'], RABBITP = { w: '#f4f0ea', p: '#ff9fc4' };
-  const DEER = ['.....a.a', '.....aaa', '.bbbbba.', 'bbbbbbb.', '.l.l.l.l'], DEERP = { a: '#d8b080', b: '#a06a3a', l: '#5a3a20' };
-  const BEAR = ['......bb.', '.bbbbbbbb', 'bbbbbbbbs', 'bbbbbbbbb', '.bb..bb..'], BEARP = { b: '#5a3a24', s: '#d0a070' };
   const AN = {
-    rabbit: { hp: 1, sp: 0.28, fl: 1.0, spr: RABBIT, pal: RABBITP, r: 3 },
-    deer: { hp: 2, sp: 0.3, fl: 0.95, spr: DEER, pal: DEERP, r: 5 },
-    bear: { hp: 4, sp: 0.26, fl: 0.7, spr: BEAR, pal: BEARP, r: 5 }
+    rabbit: { hp: 1, sp: 0.28, fl: 1.0, r: 3, spr: ['...w.', '..www', 'wwwwp', '.w.w.'], pal: { w: '#f4f0ea', p: '#ff9fc4' } },
+    deer: { hp: 2, sp: 0.3, fl: 0.95, r: 5, spr: ['.....a.a', '.....aaa', '.bbbbba.', 'bbbbbbb.', '.l.l.l.l'], pal: { a: '#d8b080', b: '#a06a3a', l: '#5a3a20' } },
+    bear: { hp: 4, sp: 0.26, fl: 0.7, r: 5, aggr: 55, spr: ['......bb.', '.bbbbbbbb', 'bbbbbbbbs', 'bbbbbbbbb', '.bb..bb..'], pal: { b: '#5a3a24', s: '#d0a070' } },
+    wolf: { hp: 3, sp: 0.3, fl: 0.8, r: 4, aggr: 60, spr: ['.....bb.b', '.bbbbbbbb', 'bbbbbbbbs', 'bbbbbbbbb', '.b.b.b.b.'], pal: { b: '#8a8a9a', s: '#e0e0ea' } },
+    coyote: { hp: 2, sp: 0.3, fl: 0.8, r: 4, aggr: 55, spr: ['.....bb.b', '.bbbbbbbb', 'bbbbbbbbs', 'bbbbbbbbb', '.b.b.b.b.'], pal: { b: '#b88850', s: '#f0d8a8' } },
+    cow: { hp: 3, sp: 0.15, fl: 0.5, r: 5, spr: ['.k....kk.', 'kwwwwwwww', 'wkwwwkwwp', 'wwwwwwwww', '.w.w.w.w.'], pal: { k: '#2a2a32', w: '#f4f4f4', p: '#ffb0b0' } },
+    sheep: { hp: 2, sp: 0.18, fl: 0.6, r: 4, spr: ['.wwww..', 'wwwwwdd', 'wwwwwwd', 'wwwwwww', '.l..l..'], pal: { w: '#f4f4ee', d: '#3a3a42', l: '#3a3a42' } },
+    camel: { hp: 3, sp: 0.22, fl: 0.7, r: 6, spr: ['..h.h.....', '.hhhhh..bb', 'hhhhhhhbbb', 'hhhhhhhhb.', '.hhhhhh...', '.l.l.l.l..'], pal: { h: '#d8a868', b: '#c08850', l: '#8a6a3a' } },
+    crab: { hp: 1, sp: 0.25, fl: 0.55, r: 2, spr: ['x...x', 'xxxxx', '.x.x.'], pal: { x: '#e8453a' } }
   };
   const GUNS = { pistol: { name: 'ПИСТОЛЕТ', ammo: 15, cd: 16, spread: 0.03 }, smg: { name: 'АВТОМАТ', ammo: 40, cd: 5, spread: 0.1 } };
   const ITEM_ICO = { pistol: ['..gg...', '.gggggg', '.gg....', '.gg....'], smg: ['gggggggg', 'gggggg..', '.gg.gg..', '.gg.....'], ammo: ['yyyyy', 'yoooy', 'yoooy', 'yyyyy'] };
@@ -38,117 +33,21 @@ const City = (() => {
   const pick = a => a[Math.floor(Math.random() * a.length)];
   const SHIRT = ['#4f8dff', '#ffb15c', '#8dff7a', '#c28bff', '#f2f2f2', '#ff6f91', '#5ad1c8'], HAIR = ['#2a1d12', '#6a3a1a', '#e8c547', '#1a1a1a', '#b03030'], PANTS = ['#2f3f6a', '#3a3a3a', '#5a4a30'];
   const pedPal = (c, h, p) => ({ h, s: '#f2c9a0', c, p });
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
   // ---- мир ----
-  const solidAt = (x, y) => { const tx = Math.floor(x / T), ty = Math.floor(y / T); return tx < 0 || ty < 0 || tx >= WT || ty >= HT || solid[ty * WT + tx] === 1; };
-  const slowAt = (x, y) => { const tx = Math.floor(x / T), ty = Math.floor(y / T); return tx >= 0 && ty >= 0 && tx < WT && ty < HT && slow[ty * WT + tx] === 1; };
+  const solidAt = (x, y) => { const tx = Math.floor(x / T), ty = Math.floor(y / T); return tx < 0 || ty < 0 || tx >= W_.WT || ty >= W_.HT || W_.solid[ty * W_.WT + tx] === 1; };
+  const slowAt = (x, y) => { const tx = Math.floor(x / T), ty = Math.floor(y / T); return tx >= 0 && ty >= 0 && tx < W_.WT && ty < W_.HT && W_.slow[ty * W_.WT + tx] === 1; };
   const blockedR = (x, y, r) => solidAt(x - r, y) || solidAt(x + r, y) || solidAt(x, y - r) || solidAt(x, y + r);
-  const inRect = (x, y, r) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
-  const townRect = t => ({ x: t.ox, y: t.oy, w: TW, h: TW });
-  const zoneOf = (x, y) => {
-    if (y >= HWY.y && y < HWY.y + HWY.h) return 'ТРАССА';
-    for (const t of TOWNS) if (inRect(x, y, townRect(t))) return t.name;
-    for (const f of FORESTS) if (inRect(x, y, f)) return f.name;
-    return '';
-  };
-  const CABINS = [[47, 5], [68, 33], [46, 57], [67, 86]];       // плитки (x, y), размер 5×4
-  const CAMPS = [[50, 25], [62, 63], [49, 80]];                 // поляна 6×5
-  const LAKES = [[68, 11, 4], [49, 90, 4], [72, 60, 3]];        // центр (плитки) и радиус
-  const inCabin = (tx, ty) => CABINS.some(c => tx >= c[0] && tx < c[0] + 5 && ty >= c[1] && ty < c[1] + 4);
-  const inCamp = (tx, ty, pad) => CAMPS.some(c => tx >= c[0] - (pad || 0) && tx < c[0] + 6 + (pad || 0) && ty >= c[1] - (pad || 0) && ty < c[1] + 5 + (pad || 0));
-  const inLake = (tx, ty, extra) => LAKES.some(l => Math.hypot(tx - l[0], ty - l[1]) < l[2] + (extra || 0));
-  const isDirt = (tx, ty) => (ty >= 16 && ty <= 18 && tx >= 43 && tx <= 76) || (ty >= 69 && ty <= 71 && tx >= 43 && tx <= 76) || (tx >= 58 && tx <= 60 && ((ty >= 0 && ty <= 42) || (ty >= 53 && ty <= 95)));
-  const lerp = (a, b, t) => a + (b - a) * t;
-  function vn(x, y) {
-    const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy), h = K().hs;
-    return lerp(lerp(h(x0 * 13 + 7, y0 * 17 + 3), h(x0 * 13 + 20, y0 * 17 + 3), sx), lerp(h(x0 * 13 + 7, y0 * 17 + 20), h(x0 * 13 + 20, y0 * 17 + 20), sx), sy);
+  const townCells = () => W_.cells.map((c, i) => c.t === 'town' ? i : -1).filter(i => i >= 0);
+
+  // ---- время суток ----
+  const TOD = [[0, [58, 69, 144]], [5, [74, 85, 158]], [6.5, [255, 201, 160]], [8, [255, 255, 255]], [17, [255, 255, 255]], [18.5, [255, 176, 128]], [20, [106, 98, 168]], [21.5, [58, 69, 144]], [24, [58, 69, 144]]];
+  function todColor(h) {
+    for (let i = 0; i < TOD.length - 1; i++) if (h <= TOD[i + 1][0]) { const a = TOD[i], b = TOD[i + 1], t = (h - a[0]) / (b[0] - a[0]); return a[1].map((v, k) => Math.round(v + (b[1][k] - v) * t)); }
+    return TOD[TOD.length - 1][1];
   }
-  function tree(g, tx, ty, kind) {
-    const x = tx * T, y = ty * T, h = K().hs(tx * 5, ty * 3);
-    if (kind === 'pine') {
-      g.fillStyle = '#4a2f1a'; g.fillRect(x + 3, y + 6, 2, 2);
-      g.fillStyle = '#1d5a34'; g.fillRect(x + 3, y, 2, 2); g.fillRect(x + 2, y + 2, 4, 2); g.fillRect(x + 1, y + 4, 6, 2);
-      g.fillStyle = '#2a7a46'; g.fillRect(x + 3, y + 1, 1, 1); g.fillRect(x + 2, y + 3, 1, 1); g.fillRect(x + 1, y + 5, 2, 1);
-    } else {
-      g.fillStyle = '#5a3a22'; g.fillRect(x + 3, y + 6, 2, 2);
-      g.fillStyle = h < 0.5 ? '#1f5a2e' : '#2d6a2a'; g.fillRect(x + 1, y + 1, 6, 5);
-      g.fillStyle = h < 0.5 ? '#2f7d41' : '#4a8a2c'; g.fillRect(x + 2, y + 1, 3, 3);
-    }
-  }
-  function build() {
-    const L = K(), key = L.store.theme + '|' + L.store.layout;
-    if (world && world.key === key) return;
-    TOWNS[0].lay = L.store.layout;
-    const c = document.createElement('canvas'); c.width = WPX; c.height = HPX; const g = c.getContext('2d');
-    solid = new Uint8Array(WT * HT); slow = new Uint8Array(WT * HT);
-    g.fillStyle = '#2f6b3a'; g.fillRect(0, 0, WPX, HPX);
-    for (const f of FORESTS) {
-      for (let y = f.y; y < f.y + f.h; y += 4) for (let x = f.x; x < f.x + f.w; x += 4) { const h = L.hs(x, y); if (h < 0.25) { g.fillStyle = '#367a42'; g.fillRect(x + (h * 12 | 0) % 3, y + 1, 2, 1); } else if (h > 0.9) { g.fillStyle = '#285a32'; g.fillRect(x, y + 2, 2, 1); } }
-    }
-    for (const t of TOWNS) {
-      g.drawImage(L.townMap(t.lay, t.seed), t.ox, t.oy);
-      for (let ly = 0; ly < 43; ly++) for (let lx = 0; lx < 43; lx++) {
-        const tx = t.ox / T + lx, ty = t.oy / T + ly, i = ty * WT + tx;
-        solid[i] = L.solidFor(t.lay, t.seed, lx * T + 4, ly * T + 4) ? 1 : 0;
-        slow[i] = (lx % 8 < 3 || ly % 8 < 3) ? 0 : 1;
-      }
-    }
-    // трасса
-    const hy = HWY.y;
-    g.fillStyle = '#34344a'; g.fillRect(0, hy, WPX, HWY.h);
-    g.fillStyle = '#4a4a58'; g.fillRect(0, hy, WPX, 8); g.fillStyle = '#f2f2f2'; g.fillRect(0, hy + 7, WPX, 1); g.fillRect(0, hy + 78, WPX, 1);
-    for (const yy of [24, 64]) for (let x = 0; x < WPX; x += 24) { g.fillStyle = '#f2f2f2'; g.fillRect(x, hy + yy, 12, 2); }
-    const gapCols = new Set();
-    for (const t of TOWNS) for (let lx = 0; lx < 43; lx++) if (lx % 8 < 3) gapCols.add(t.ox / T + lx);
-    for (let tx = 58; tx <= 60; tx++) gapCols.add(tx);
-    const mrow = (hy + 40) / T;
-    for (let tx = 0; tx < WT; tx++) {
-      const gap = gapCols.has(tx);
-      if (!gap) { solid[mrow * WT + tx] = 1; g.fillStyle = '#7a7a88'; g.fillRect(tx * T, mrow * T, T, T); g.fillStyle = '#b8b8c6'; g.fillRect(tx * T, mrow * T + 1, T, 3); g.fillStyle = '#e0e0ea'; g.fillRect(tx * T, mrow * T + 1, T, 1); }
-      else { g.fillStyle = '#4a4a58'; g.fillRect(tx * T, mrow * T, T, T); g.fillStyle = '#e8c547'; g.fillRect(tx * T + 2, mrow * T + 3, 4, 1); }
-    }
-    // леса
-    for (const f of FORESTS) for (let ty = f.y / T; ty < (f.y + f.h) / T; ty++) for (let tx = f.x / T; tx < (f.x + f.w) / T; tx++) {
-      const i = ty * WT + tx, x = tx * T, y = ty * T;
-      if (isDirt(tx, ty)) { g.fillStyle = '#b48a55'; g.fillRect(x, y, T, T); g.fillStyle = '#9a7344'; if (L.hs(tx, ty) < 0.5) g.fillRect(x + (L.hs(tx, ty + 9) * 6 | 0), y + (L.hs(ty, tx + 5) * 6 | 0), 2, 1); continue; }
-      slow[i] = 1;
-      if (inCabin(tx, ty)) { solid[i] = 1; continue; }
-      if (inLake(tx, ty)) { solid[i] = 1; g.fillStyle = '#2f74c0'; g.fillRect(x, y, T, T); if (L.hs(tx * 3, ty) < 0.4) { g.fillStyle = '#5aa0e0'; g.fillRect(x + 1, y + 3, 4, 1); } continue; }
-      if (inLake(tx, ty, 1.2)) { g.fillStyle = '#c8b27a'; g.fillRect(x, y, T, T); g.fillStyle = '#b09a64'; g.fillRect(x + 2, y + 2, 1, 1); continue; }
-      if (inCamp(tx, ty, 0)) { g.fillStyle = '#3a7a44'; g.fillRect(x, y, T, T); continue; }
-      const f1 = vn(tx / 5, ty / 5), p = Math.max(0.03, Math.min(0.88, (f1 - 0.2) * 1.9));
-      if (inCamp(tx, ty, 2) || inCabin(tx, ty) || Math.abs(tx - 43) < 0 ) continue;
-      if (L.hs(tx * 7, ty * 3) < p) { solid[i] = 1; tree(g, tx, ty, vn(tx / 9 + 40, ty / 9) > 0.5 ? 'pine' : 'round'); }
-      else {
-        const h = L.hs(tx * 11, ty * 7);
-        if (h < 0.06) { g.fillStyle = '#2a6a38'; g.fillRect(x + 1, y + 2, 5, 4); g.fillStyle = '#3a8a48'; g.fillRect(x + 2, y + 2, 2, 2); }
-        else if (h < 0.1) { g.fillStyle = ['#ff9fc4', '#fff', '#ffd23f'][Math.floor(h * 100) % 3]; g.fillRect(x + 2, y + 3, 1, 1); g.fillRect(x + 5, y + 5, 1, 1); }
-        else if (h < 0.125) { g.fillStyle = '#7a7a86'; g.fillRect(x + 2, y + 4, 4, 3); g.fillStyle = '#9a9aa8'; g.fillRect(x + 2, y + 4, 4, 1); }
-      }
-    }
-    for (const [cx, cy] of CABINS) {
-      const x = cx * T, y = cy * T;
-      g.fillStyle = '#20202e'; g.fillRect(x + 3, y + 5, 40, 32);
-      g.fillStyle = '#8a4a2a'; g.fillRect(x, y, 40, 32); g.fillStyle = '#a65e36'; for (let i = 0; i < 32; i += 6) g.fillRect(x, y + i, 40, 2);
-      g.fillStyle = '#5a2e1a'; g.fillRect(x, y + 30, 40, 2); g.fillRect(x + 26, y + 3, 6, 8); g.fillStyle = '#777'; g.fillRect(x + 27, y + 2, 4, 2);
-      g.fillStyle = '#d9c7a0'; g.fillRect(x + 16, y + 24, 8, 8); g.fillStyle = '#6a4a2a'; g.fillRect(x + 21, y + 28, 1, 1);
-    }
-    for (const [cx, cy] of CAMPS) {
-      const x = cx * T, y = cy * T;
-      for (const [dx, dy, col] of [[2, 6, '#ff6f91'], [26, 8, '#5ab8ff']]) {
-        g.fillStyle = col; g.fillRect(x + dx + 5, y + dy, 2, 2); g.fillRect(x + dx + 3, y + dy + 2, 6, 2); g.fillRect(x + dx + 1, y + dy + 4, 10, 2); g.fillRect(x + dx, y + dy + 6, 12, 3);
-        g.fillStyle = '#20202e'; g.fillRect(x + dx + 5, y + dy + 6, 2, 3);
-        for (let ix = 0; ix < 12; ix += 3) solid[(Math.floor((y + dy + 7) / T)) * WT + Math.floor((x + dx + ix) / T)] = 1;
-      }
-      g.fillStyle = '#4a2f1a'; g.fillRect(x + 20, y + 28, 8, 2); g.fillRect(x + 22, y + 26, 4, 2); g.fillStyle = '#ff8a3a'; g.fillRect(x + 22, y + 24, 4, 3); g.fillStyle = '#ffd23f'; g.fillRect(x + 23, y + 23, 2, 2);
-      g.fillStyle = '#7a7a86'; for (const [px, py] of [[19, 26], [28, 26], [19, 30], [28, 30]]) g.fillRect(x + px, y + py, 2, 2);
-      g.fillStyle = '#8a5a30'; g.fillRect(x + 36, y + 30, 8, 5); g.fillStyle = '#6a4220'; g.fillRect(x + 36, y + 35, 8, 1);
-    }
-    const th = L.store.theme, tint = th === 'sunset' ? '#ffb58a' : th === 'night' ? '#5560a8' : null;
-    if (tint) { g.globalCompositeOperation = 'multiply'; g.fillStyle = tint; g.fillRect(0, 0, WPX, HPX); g.globalCompositeOperation = 'source-over'; }
-    mini = document.createElement('canvas'); mini.width = 60; mini.height = 48; const mg = mini.getContext('2d'); mg.imageSmoothingEnabled = true; mg.drawImage(c, 0, 0, 60, 48);
-    world = c; world.key = key;
-  }
+  const fmtClock = h => { const m = Math.floor(h * 60) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
 
   // ---- появление существ ----
   function spot(rect, minD, from) {
@@ -160,58 +59,63 @@ const City = (() => {
     }
     return null;
   }
-  const anySpot = (minD, from) => spot({ x: 0, y: 0, w: WPX, h: HPX }, minD, from) || { x: 140, y: 150 };
-  function newPed(town, from) {
-    const s = spot(townRect(TOWNS[town]), from ? 70 : 0, from); if (!s) return null;
-    return { x: s.x, y: s.y, town, d: Math.floor(Math.random() * 4), t: rnd(40, 160), sp: rnd(0.22, 0.34), flee: 0, st: 'walk', dn: 0, pal: pedPal(pick(SHIRT), pick(HAIR), pick(PANTS)), ph: Math.random() * 6 };
+  const anySpot = (minD, from) => spot({ x: 0, y: 0, w: W_.WPX, h: W_.HPX }, minD, from) || { x: W_.start.x, y: W_.start.y + 10 };
+  function makePed(x, y, ci) { return { x, y, cell: ci, d: Math.floor(Math.random() * 4), t: rnd(40, 160), sp: rnd(0.22, 0.34), flee: 0, st: 'walk', dn: 0, pal: pedPal(pick(SHIRT), pick(HAIR), pick(PANTS)), ph: Math.random() * 6 }; }
+  function newPed(ci, from) { const s = spot(W_.cells[ci], from ? 70 : 0, from); return s ? makePed(s.x, s.y, ci) : null; }
+  function newAnimal(ci, from) {
+    const c = W_.cells[ci], s = spot(c, from ? 80 : 0, from); if (!s) return null;
+    let r = Math.random(), k = c.ani[0][0]; for (const [n, w] of c.ani) { if ((r -= w) <= 0) { k = n; break; } }
+    return { k, x: s.x, y: s.y, ci, ang: rnd(0, 6.28), t: rnd(40, 180), flee: 0, hp: AN[k].hp, face: 1, st: 'ok', dn: 0, mv: 1, angry: 0 };
   }
-  function newAnimal(fi, from) {
-    const s = spot(FORESTS[fi], from ? 80 : 0, from); if (!s) return null;
-    const r = Math.random(), k = r < 0.5 ? 'rabbit' : r < 0.85 ? 'deer' : 'bear';
-    return { k, x: s.x, y: s.y, fi, ang: rnd(0, 6.28), t: rnd(40, 180), flee: 0, hp: AN[k].hp, face: 1, st: 'ok', dn: 0, mv: 1, angry: 0 };
-  }
-  function newTownCar(town, from) {
-    const t = TOWNS[town], c = K().makeTraffic(-9999, -9999); if (!c) return null;
-    c.x += t.ox; c.y += t.oy; c.lx += t.ox; c.ly += t.oy; c.town = town; c.hp = 4; c.hw = false;
+  function newTownCar(ci, from) {
+    const c0 = W_.cells[ci], c = K().makeTraffic(-9999, -9999); if (!c) return null;
+    c.x += c0.x; c.y += c0.y; c.lx += c0.x; c.ly += c0.y; c.town = ci; c.hp = 4; c.hw = false;
     if (from && Math.hypot(c.x - from.x, c.y - from.y) < 70) return null;
     return c;
   }
   function newHwCar(from) {
-    const d = Math.random() < 0.5 ? 0 : 2, lane = d === 0 ? pick([HWY.y + 56, HWY.y + 72]) : pick([HWY.y + 16, HWY.y + 32]), x = rnd(0, WPX);
+    const hy = pick(W_.HWYS), d = Math.random() < 0.5 ? 0 : 2, lane = hy + (d === 0 ? pick([56, 72]) : pick([16, 32])), x = rnd(0, W_.WPX);
     if (from && Math.hypot(x - from.x, lane - from.y) < 90) return null;
     return { x, y: lane, d, sp: rnd(1.0, 1.7), col: pick(K().TRAFFIC), stun: 0, hp: 4, hw: true, town: -1 };
   }
-  function parkedCar(town) {
-    const t = TOWNS[town], k = Math.floor(Math.random() * 5), p = rnd(20, TW - 20), side = Math.random() < 0.5 ? 4 : 20, horiz = Math.random() < 0.5;
-    const x = t.ox + (horiz ? p : k * 64 + side), y = t.oy + (horiz ? k * 64 + side : p);
+  function parkedCar(ci) {
+    const t = W_.cells[ci], k = Math.floor(Math.random() * 5), p = rnd(20, 324), side = Math.random() < 0.5 ? 4 : 20, horiz = Math.random() < 0.5;
+    const x = t.x + (horiz ? p : k * 64 + side), y = t.y + (horiz ? k * 64 + side : p);
     if (blockedR(x, y, 4)) return null;
     return { x, y, a: horiz ? (side === 4 ? Math.PI : 0) : (side === 4 ? -Math.PI / 2 : Math.PI / 2), v: 0, hp: 4, pal: pick(K().TRAFFIC), inv: 0 };
   }
   function addItem(kind) { const s = anySpot(40, me); items.push({ x: s.x, y: s.y, kind, t: Math.random() * 6 }); }
   function reset() {
-    build();
-    me = { x: 140, y: 140, hp: 5, a: 0, wpn: null, ammo: 0, cd: 0, inv: 0, ph: 0 };
+    K().useLayout();
+    W_ = World.build(K());
+    const th = K().store.theme; clock = th === 'night' ? 22.5 : th === 'sunset' ? 18 : 9;
+    me = { x: W_.start.x, y: W_.start.y, hp: 5, a: 0, wpn: null, ammo: 0, cd: 0, inv: 0, ph: 0 };
     veh = null; traffic = []; cars = []; peds = []; animals = []; bullets = []; items = []; fx = []; booms = []; wrecks = []; pops = []; shake = 0; spawnT = 0; banner = null; zone = '';
     stats = { boom: 0, ko: 0 };
-    cars.push({ x: 152, y: 140, a: 0, v: 0, hp: 4, pal: K().PALS[K().store.car] || K().PALS[0], inv: 0 });
-    TOWNS.forEach((t, i) => {
-      for (let n = 0; n < 4; n++) { const c = parkedCar(i); if (c) cars.push(c); }
-      for (let n = 0; n < TRAF_T; n++) { const c = newTownCar(i, i === 0 ? me : null); if (c) traffic.push(c); }
-      for (let n = 0; n < PED_T; n++) { const p = newPed(i, i === 0 ? me : null); if (p) peds.push(p); }
+    cars.push({ x: me.x + 12, y: me.y, a: 0, v: 0, hp: 4, pal: K().PALS[K().store.car] || K().PALS[0], inv: 0 });
+    W_.cells.forEach((c, i) => {
+      const near_ = Math.hypot(c.x + 172 - me.x, c.y + 172 - me.y) < 250 ? me : null;
+      if (c.t === 'town') {
+        for (let n = 0; n < 4; n++) { const p = parkedCar(i); if (p) cars.push(p); }
+        for (let n = 0; n < TRAF_T; n++) { const t = newTownCar(i, near_); if (t) traffic.push(t); }
+      }
+      for (let n = 0; n < c.peds; n++) { const p = newPed(i, near_); if (p) peds.push(p); }
+      if (c.ani) for (let n = 0; n < ANI_T; n++) { const a = newAnimal(i); if (a) animals.push(a); }
     });
-    for (let n = 0; n < HW_N; n++) { const c = newHwCar(me); if (c) traffic.push(c); }
-    FORESTS.forEach((f, i) => { for (let n = 0; n < ANI_T; n++) { const a = newAnimal(i); if (a) animals.push(a); } });
-    ['pistol', 'pistol', 'pistol', 'pistol', 'pistol', 'pistol', 'pistol', 'smg', 'smg', 'smg', 'smg', 'smg'].forEach(addItem);
-    for (let i = 0; i < 10; i++) addItem('ammo');
-    for (let i = 0; i < 8; i++) addItem('heart');
-    keys.left = keys.right = keys.up = keys.down = keys.fire = false; act = false;
+    for (const e of W_.extras) cars.push({ x: e.x, y: e.y, a: e.a, v: 0, hp: 4, pal: pick(K().TRAFFIC), inv: 0 });
+    for (let n = 0; n < HW_N * 2; n++) { const c = newHwCar(me); if (c) traffic.push(c); }
+    for (let i = 0; i < 12; i++) addItem('pistol');
+    for (let i = 0; i < 8; i++) addItem('smg');
+    for (let i = 0; i < 16; i++) addItem('ammo');
+    for (let i = 0; i < 12; i++) addItem('heart');
+    keys.left = keys.right = keys.up = keys.down = keys.fire = false; keys.ax = keys.ay = 0; act = false;
   }
 
   // ---- эффекты и урон ----
   const puff = (x, y, n, cols, sp, life) => { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, v = rnd(0.2, sp); fx.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rnd(life * 0.6, life), max: life, col: pick(cols) }); } };
   function scare(x, y, r, secs) {
     for (const p of peds) if (p.st === 'walk' && Math.hypot(p.x - x, p.y - y) < r) { p.flee = secs; const dx = p.x - x, dy = p.y - y; p.d = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 0 : 2) : (dy > 0 ? 1 : 3); }
-    for (const a of animals) if (a.st === 'ok' && a.k !== 'bear' && Math.hypot(a.x - x, a.y - y) < r * 1.3) a.flee = secs;
+    for (const a of animals) if (a.st === 'ok' && !AN[a.k].aggr && Math.hypot(a.x - x, a.y - y) < r * 1.3) a.flee = secs;
   }
   function koPed(p, byCar) {
     if (p.st === 'down') return;
@@ -222,7 +126,7 @@ const City = (() => {
     if (a.st === 'down') return;
     a.hp -= dmg;
     if (a.hp <= 0) { a.st = 'down'; a.dn = 90; stats.ko++; pops.push({ x: a.x, y: a.y - 6, t: 36, s: 'НОК' }); K().beep(byCar ? 150 : 240, 0.1, 'square', 0.04, 90); }
-    else { a.flee = 160; if (a.k === 'bear') a.angry = 400; puff(a.x, a.y, 3, ['#ffe45c', '#fff'], 0.8, 8); }
+    else { a.flee = AN[a.k].aggr ? 0 : 160; if (AN[a.k].aggr) a.angry = 400; puff(a.x, a.y, 3, ['#ffe45c', '#fff'], 0.8, 8); }
   }
   function explode(x, y) {
     booms.push({ x, y, t: 0 }); shake = 11;
@@ -247,7 +151,7 @@ const City = (() => {
     over.innerHTML = `<h3>ОЙ!</h3><p>Вас отвезли в больницу.<br>Оружие потеряно</p><p class="best">Взрывов: ${stats.boom} · Нокаутов: ${stats.ko}</p><button class="arcbtn" data-act="cityRespawn">ДАЛЬШЕ</button>`;
     over.hidden = false;
   }
-  function respawn() { me.x = 140; me.y = 140; me.hp = 5; me.wpn = null; me.ammo = 0; me.inv = 90; veh = null; state = 'play'; over.hidden = true; }
+  function respawn() { me.x = W_.start.x; me.y = W_.start.y; me.hp = 5; me.wpn = null; me.ammo = 0; me.inv = 90; veh = null; state = 'play'; over.hidden = true; }
   function sweepCars() {
     for (let i = traffic.length - 1; i >= 0; i--) if (traffic[i].hp <= 0) { const c = traffic.splice(i, 1)[0]; stats.boom++; pops.push({ x: c.x, y: c.y - 8, t: 40, s: 'БУМ!' }); explode(c.x, c.y); }
     for (let i = cars.length - 1; i >= 0; i--) if (cars[i].hp <= 0) { const c = cars.splice(i, 1)[0]; stats.boom++; pops.push({ x: c.x, y: c.y - 8, t: 40, s: 'БУМ!' }); explode(c.x, c.y); }
@@ -284,18 +188,19 @@ const City = (() => {
 
   // ---- движение ----
   function moveFoot() {
-    const dx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0), dy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
-    if (!dx && !dy) { me.ph = 0; return; }
-    const l = Math.hypot(dx, dy), sp = 0.75, nx = me.x + dx / l * sp, ny = me.y + dy / l * sp;
+    const dx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0) + keys.ax, dy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0) + keys.ay, l = Math.hypot(dx, dy);
+    if (l < 0.12) { me.ph = 0; return; }
+    const sp = 0.75 * Math.min(1, l), nx = me.x + dx / l * sp, ny = me.y + dy / l * sp;
     if (!blockedR(nx, me.y, 2.5)) me.x = nx;
     if (!blockedR(me.x, ny, 2.5)) me.y = ny;
     me.a = Math.atan2(dy, dx); me.ph += 0.2;
   }
   function moveVeh() {
-    const v = veh, steer = (keys.right ? 1 : 0) - (keys.left ? 1 : 0), sl = slowAt(v.x, v.y) ? 0.55 : 1, max = 1.5 * sl;
-    if (keys.up) v.v += 0.05; else if (keys.down) v.v -= 0.07; else v.v *= 0.97;
-    v.v = K().clamp(v.v * 0.995, -0.7, max); if (Math.abs(v.v) < 0.01) v.v = 0;
-    v.a += steer * 0.05 * K().clamp(v.v / 0.9, -1, 1);
+    const v = veh, steer = clamp((keys.right ? 1 : 0) - (keys.left ? 1 : 0) + keys.ax, -1, 1), gas = keys.up || keys.ay < -0.3, brake = keys.down || keys.ay > 0.3;
+    const sl = slowAt(v.x, v.y) ? 0.55 : 1, max = 1.5 * sl;
+    if (gas) v.v += 0.05; else if (brake) v.v -= 0.07; else v.v *= 0.97;
+    v.v = clamp(v.v * 0.995, -0.7, max); if (Math.abs(v.v) < 0.01) v.v = 0;
+    v.a += steer * 0.05 * clamp(v.v / 0.9, -1, 1);
     const nx = v.x + Math.cos(v.a) * v.v, ny = v.y + Math.sin(v.a) * v.v; let hit = false;
     if (!blockedR(nx, v.y, 3)) v.x = nx; else hit = true;
     if (!blockedR(v.x, ny, 3)) v.y = ny; else hit = true;
@@ -307,7 +212,7 @@ const City = (() => {
     for (const c of cars) if (Math.hypot(c.x - v.x, c.y - v.y) < 8 && Math.abs(v.v) > 0.5) { c.hp -= 1; c.v = v.v * 0.6; c.a += rnd(-0.2, 0.2); v.hp -= 0.5; v.v *= 0.4; shake = 5; }
     if (Math.abs(v.v) > 0.5) {
       for (const p of peds) if (p.st !== 'down' && Math.hypot(p.x - v.x, p.y - v.y) < 6) koPed(p, true);
-      for (const a of animals) if (a.st !== 'down' && Math.hypot(a.x - v.x, a.y - v.y) < AN[a.k].r + 3) { hurtAnimal(a, a.k === 'bear' ? 2 : 3, true); if (a.k === 'bear') v.hp -= 0.5; }
+      for (const a of animals) if (a.st !== 'down' && Math.hypot(a.x - v.x, a.y - v.y) < AN[a.k].r + 3) { hurtAnimal(a, AN[a.k].aggr ? 2 : 3, true); if (AN[a.k].aggr) v.hp -= 0.5; }
     }
   }
   function enterExit() {
@@ -327,8 +232,8 @@ const City = (() => {
     else {
       const c = traffic.splice(best, 1)[0];
       veh = { x: c.x, y: c.y, a: c.d * Math.PI / 2, v: 0.4, hp: c.hp, pal: c.col, inv: 0 };
-      const ti = c.town >= 0 ? c.town : 0, p = newPed(ti); 
-      if (p) { p.x = c.x + Math.cos(veh.a + 1.57) * 8; p.y = c.y + Math.sin(veh.a + 1.57) * 8; p.flee = 240; if (!blockedR(p.x, p.y, 2)) peds.push(p); }
+      const px = c.x + Math.cos(veh.a + 1.57) * 8, py = c.y + Math.sin(veh.a + 1.57) * 8;
+      if (!blockedR(px, py, 2)) { const p = makePed(px, py, -1); p.flee = 240; peds.push(p); }
       pops.push({ x: c.x, y: c.y - 8, t: 40, s: 'УГНАЛИ!' });
     }
     me.x = veh.x; me.y = veh.y; K().beep(520, 0.06, 'square', 0.04, 780);
@@ -359,8 +264,8 @@ const City = (() => {
       let sp = def.sp * a.mv;
       if (a.flee > 0) a.flee--;
       if (a.angry > 0) a.angry--;
-      if (a.k === 'bear') {
-        if ((d < 55 || a.angry > 0) && a.flee <= 0) { a.ang = Math.atan2(dy, dx); sp = 0.7; if (d < 7 && !veh) { hurt(1); a.flee = 50; a.ang += Math.PI; } }
+      if (def.aggr) {
+        if ((d < def.aggr || a.angry > 0) && a.flee <= 0) { a.ang = Math.atan2(dy, dx); sp = 0.7; if (d < 7 && !veh) { hurt(1); a.flee = 50; a.ang += Math.PI; } }
         else if (a.flee > 0) { a.ang = Math.atan2(-dy, -dx); sp = 0.7; }
       } else if (d < 42 || a.flee > 0) { a.ang = Math.atan2(-dy, -dx) + Math.sin(tick / 9 + i) * 0.5; sp = def.fl; }
       if (--a.t <= 0) { a.t = rnd(40, 180); a.mv = Math.random() < 0.3 ? 0 : 1; a.ang += rnd(-1.3, 1.3); }
@@ -371,24 +276,25 @@ const City = (() => {
     }
   }
   function stepTownCar(c) {
-    const t = TOWNS[c.town], DX = K().DX, DY = K().DY, fx_ = DX[c.d], fy_ = DY[c.d];
+    const t = W_.cells[c.town], DX = K().DX, DY = K().DY, fx_ = DX[c.d], fy_ = DY[c.d];
     if (c.stun <= 0) for (const o of traffic) {
       if (o === c || o.town !== c.town) continue;
       const dx = o.x - c.x, dy = o.y - c.y, ahead = dx * fx_ + dy * fy_, side = Math.abs(dx * fy_ - dy * fx_);
       if (ahead > 0 && ahead < 11 && side < 6) return;
     }
-    c.x -= t.ox; c.y -= t.oy; c.lx -= t.ox; c.ly -= t.oy;
+    c.x -= t.x; c.y -= t.y; c.lx -= t.x; c.ly -= t.y;
     K().stepTraffic(c, []);
-    c.x += t.ox; c.y += t.oy; c.lx += t.ox; c.ly += t.oy;
+    c.x += t.x; c.y += t.y; c.lx += t.x; c.ly += t.y;
   }
   function stepHwCar(c) {
     if (c.stun > 0) { c.stun--; return; }
     const f = c.d === 0 ? 1 : -1;
     for (const o of traffic) if (o !== c && o.hw && o.d === c.d && Math.abs(o.y - c.y) < 8) { const ahead = (o.x - c.x) * f; if (ahead > 0 && ahead < 16) return; }
-    c.x += f * c.sp; if (c.x > WPX + 16) c.x = -16; if (c.x < -16) c.x = WPX + 16;
+    c.x += f * c.sp; if (c.x > W_.WPX + 16) c.x = -16; if (c.x < -16) c.x = W_.WPX + 16;
   }
   function stepAll() {
     tick++;
+    clock = (clock + 1 / 900) % 24;
     if (state !== 'play') { stepFx(); return; }
     if (me.cd > 0) me.cd--; if (me.inv > 0) me.inv--;
     if (act) { act = false; enterExit(); }
@@ -408,19 +314,20 @@ const City = (() => {
     }
     sweepCars();
     if (++spawnT >= 60) { spawnT = 0; topUp(); }
-    const z = zoneOf(me.x, me.y); if (z !== zone) { zone = z; if (z) banner = { s: z, t: 130 }; }
+    const z = W_.zoneOf(me.x, me.y); if (z !== zone) { zone = z; if (z) banner = { s: z, t: 130 }; }
     if (banner && --banner.t <= 0) banner = null;
     for (const c of traffic.concat(cars)) if (c.hp <= 1 && tick % 7 === 0 && near(c)) puff(c.x, c.y, 1, ['#444', '#666', '#888'], 0.4, 26);
     if (veh && veh.hp <= 1 && tick % 7 === 0) puff(veh.x, veh.y, 1, ['#444', '#666', '#888'], 0.4, 26);
     stepFx();
   }
   function topUp() {
-    TOWNS.forEach((t, i) => {
-      if (peds.filter(p => p.town === i && p.st !== 'down').length < PED_T) { const p = newPed(i, me); if (p) peds.push(p); }
-      if (traffic.filter(c => c.town === i).length < TRAF_T) { const c = newTownCar(i, me); if (c) traffic.push(c); }
+    W_.cells.forEach((c, i) => {
+      if (Math.hypot(c.x + 172 - me.x, c.y + 172 - me.y) > 560) return;
+      if (c.peds && peds.filter(p => p.cell === i && p.st !== 'down').length < c.peds) { const p = newPed(i, me); if (p) peds.push(p); }
+      if (c.t === 'town' && traffic.filter(t => t.town === i).length < TRAF_T) { const t = newTownCar(i, me); if (t) traffic.push(t); }
+      if (c.ani && animals.filter(a => a.ci === i && a.st !== 'down').length < ANI_T) { const a = newAnimal(i, me); if (a) animals.push(a); }
     });
-    if (traffic.filter(c => c.hw).length < HW_N) { const c = newHwCar(me); if (c) traffic.push(c); }
-    FORESTS.forEach((f, i) => { if (animals.filter(a => a.fi === i && a.st !== 'down').length < ANI_T) { const a = newAnimal(i, me); if (a) animals.push(a); } });
+    if (traffic.filter(c => c.hw).length < HW_N * 2) { const c = newHwCar(me); if (c) traffic.push(c); }
   }
   function stepFx() {
     for (let i = fx.length - 1; i >= 0; i--) { const f = fx[i]; f.x += f.vx; f.y += f.vy; f.vx *= 0.96; f.vy *= 0.95; if (--f.life <= 0) fx.splice(i, 1); }
@@ -463,18 +370,29 @@ const City = (() => {
       for (let i = 0; i < 3; i++) ctx.fillRect(Math.round(a.x - cx + Math.cos(t + i * 2.1) * 5), Math.round(a.y - cy - 6 + Math.sin(t + i * 2.1) * 2), 1, 1);
       return;
     }
-    flat(d.spr, d.pal, x, y + (a.mv && (tick >> 3) % 2 ? 0 : 0), a.face < 0);
-    if (a.k === 'bear' && (a.angry > 0 || a.flee <= 0) && Math.hypot(a.x - me.x, a.y - me.y) < 55 && (tick >> 3) % 2) { ctx.fillStyle = '#ff5a5a'; ctx.fillRect(x + 4, y - 4, 1, 2); ctx.fillRect(x + 4, y - 1, 1, 1); }
-    if (a.flee > 0 && a.k !== 'bear' && (tick >> 3) % 2) { ctx.fillStyle = '#fff'; ctx.fillRect(x + 2, y - 4, 1, 2); ctx.fillRect(x + 2, y - 1, 1, 1); }
+    flat(d.spr, d.pal, x, y, a.face < 0);
+    if (d.aggr && (a.angry > 0 || a.flee <= 0) && Math.hypot(a.x - me.x, a.y - me.y) < d.aggr && (tick >> 3) % 2) { ctx.fillStyle = '#ff5a5a'; ctx.fillRect(x + 4, y - 4, 1, 2); ctx.fillRect(x + 4, y - 1, 1, 1); }
+    if (a.flee > 0 && !d.aggr && (tick >> 3) % 2) { ctx.fillStyle = '#fff'; ctx.fillRect(x + 2, y - 4, 1, 2); ctx.fillRect(x + 2, y - 1, 1, 1); }
+  }
+  function glow(x, y, r, col, alpha) {
+    const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.globalAlpha = alpha; ctx.fillStyle = gr; ctx.fillRect(x - r, y - r, r * 2, r * 2); ctx.globalAlpha = 1;
+  }
+  function cone(x, y, a, len, w, alpha) {
+    ctx.globalAlpha = alpha; const gr = ctx.createLinearGradient(x, y, x + Math.cos(a) * len, y + Math.sin(a) * len);
+    gr.addColorStop(0, '#fff2b0'); gr.addColorStop(1, 'rgba(255,242,176,0)'); ctx.fillStyle = gr;
+    const px = -Math.sin(a), py = Math.cos(a);
+    ctx.beginPath(); ctx.moveTo(x + px * 2, y + py * 2); ctx.lineTo(x - px * 2, y - py * 2); ctx.lineTo(x + Math.cos(a) * len - px * w, y + Math.sin(a) * len - py * w); ctx.lineTo(x + Math.cos(a) * len + px * w, y + Math.sin(a) * len + py * w); ctx.fill(); ctx.globalAlpha = 1;
   }
   function draw() {
-    const W = K().W, H = K().H, clamp = K().clamp;
-    const camX = Math.round(clamp(me.x - W / 2, 0, WPX - W)), camY = Math.round(clamp(me.y - (H - 12) / 2 - 6, 0, HPX - H));
+    const W = K().W, H = K().H;
+    const camX = Math.round(clamp(me.x - W / 2, 0, W_.WPX - W)), camY = Math.round(clamp(me.y - (H - 12) / 2 - 6, 0, W_.HPX - H));
     const sx = shake > 0 ? Math.round((Math.random() - 0.5) * shake) : 0, sy = shake > 0 ? Math.round((Math.random() - 0.5) * shake) : 0;
     burnt = burnt || K().carColors(['#2b2b33', '#444450']);
     const vis = (x, y) => x - camX > -24 && x - camX < W + 24 && y - camY > -24 && y - camY < H + 24;
     ctx.save(); ctx.translate(sx, sy);
-    ctx.drawImage(world, camX, camY, W, H, 0, 0, W, H);
+    ctx.drawImage(W_.canvas, camX, camY, W, H, 0, 0, W, H);
     for (const w of wrecks) if (vis(w.x, w.y)) { sprite(K().CAR, burnt, w.x - camX, w.y - camY, w.a); if (tick % 6 < 3) { ctx.fillStyle = '#ff8a3a'; ctx.fillRect(Math.round(w.x - camX + (w.a * 7 % 3)), Math.round(w.y - camY - 2), 2, 2); } }
     for (const it of items) if (vis(it.x, it.y)) {
       const bob = Math.round(Math.sin(tick / 8 + it.t) * 1.5), x = Math.round(it.x - camX - 3), y = Math.round(it.y - camY - 3 + bob);
@@ -501,15 +419,35 @@ const City = (() => {
       if (b.t < 16) K().disc(ctx, Math.round(b.x - camX), Math.round(b.y - camY), Math.max(1, r - 4), '#ff4f2a');
     }
     ctx.restore();
+    // день и ночь: затемнение и огни
+    const rgb = todColor(clock), dark = 1 - (rgb[0] + rgb[1] + rgb[2]) / 765;
+    if (dark > 0.01) {
+      ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = 'rgb(' + rgb.join(',') + ')'; ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = 'source-over';
+      const a = clamp((dark - 0.12) / 0.45, 0, 1);
+      if (a > 0.02) {
+        ctx.globalCompositeOperation = 'lighter';
+        for (const L of W_.lights) if (vis(L.x, L.y)) glow(Math.round(L.x - camX), Math.round(L.y - camY), L.r, L.c, 0.5 * a);
+        for (const c of traffic) if (vis(c.x, c.y)) cone(c.x - camX, c.y - camY, c.d * Math.PI / 2, 26, 9, 0.35 * a);
+        for (const c of cars) if (Math.abs(c.v) > 0.2 && vis(c.x, c.y)) cone(c.x - camX, c.y - camY, c.a, 26, 9, 0.35 * a);
+        if (veh) cone(veh.x - camX, veh.y - camY, veh.a, 40, 13, 0.55 * a); else glow(Math.round(me.x - camX), Math.round(me.y - camY), 26, '#fff0c0', 0.35 * a);
+        for (const w of wrecks) if (vis(w.x, w.y)) glow(Math.round(w.x - camX), Math.round(w.y - camY), 18, '#ff8a3a', 0.4 * a);
+        for (const b of booms) glow(Math.round(b.x - camX), Math.round(b.y - camY), 40, '#ffb060', 0.6);
+        ctx.globalCompositeOperation = 'source-over';
+      }
+    }
     ctx.font = 'bold 8px monospace'; ctx.textBaseline = 'top';
     for (const p of pops) { ctx.fillStyle = '#ffe45c'; ctx.fillText(p.s, Math.round(p.x - camX) - 4, Math.round(p.y - camY - (40 - p.t) / 3)); }
     ctx.fillStyle = 'rgba(10,8,30,.78)'; ctx.fillRect(0, 0, W, 11);
     for (let i = 0; i < 5; i++) flat(K().HEART, { x: i < me.hp ? '#ff4f6d' : '#4a3a55' }, 2 + i * 8, 2);
     ctx.fillStyle = '#ffe45c'; ctx.fillText(me.wpn ? GUNS[me.wpn].name.slice(0, 3) + ' ' + me.ammo : 'БЕЗ ОРУЖИЯ', 46, 2);
     ctx.fillStyle = '#9fb0ff'; ctx.fillText('БУМ ' + stats.boom + ' НОК ' + stats.ko, 102, 2);
-    if (banner) { const a = Math.min(1, banner.t / 20); ctx.globalAlpha = a; ctx.fillStyle = 'rgba(10,8,30,.8)'; const w = banner.s.length * 5 + 10; ctx.fillRect(Math.round(W / 2 - w / 2), 14, w, 11); ctx.fillStyle = '#fff'; ctx.fillText(banner.s, Math.round(W / 2 - w / 2) + 5, 16); ctx.globalAlpha = 1; }
-    ctx.globalAlpha = 0.85; ctx.fillStyle = '#0d0b1f'; ctx.fillRect(W - 63, H - 51, 62, 50); ctx.drawImage(mini, W - 62, H - 50); ctx.globalAlpha = 1;
-    if ((tick >> 3) % 2) { ctx.fillStyle = '#ff4f9a'; ctx.fillRect(Math.round(W - 62 + me.x / WPX * 60) - 1, Math.round(H - 50 + me.y / HPX * 48) - 1, 3, 3); }
+    if (banner) { const al = Math.min(1, banner.t / 20); ctx.globalAlpha = al; ctx.fillStyle = 'rgba(10,8,30,.8)'; const w = banner.s.length * 5 + 10; ctx.fillRect(Math.round(W / 2 - w / 2), 14, w, 11); ctx.fillStyle = '#fff'; ctx.fillText(banner.s, Math.round(W / 2 - w / 2) + 5, 16); ctx.globalAlpha = 1; }
+    const mw = 84, mh = 42, mx = W - mw - 3, my = H - mh - 3;
+    ctx.globalAlpha = 0.88; ctx.fillStyle = '#0d0b1f'; ctx.fillRect(mx - 1, my - 1, mw + 2, mh + 2); ctx.drawImage(W_.mini, mx, my); ctx.globalAlpha = 1;
+    if ((tick >> 3) % 2) { ctx.fillStyle = '#ff4f9a'; ctx.fillRect(Math.round(mx + me.x / W_.WPX * mw) - 1, Math.round(my + me.y / W_.HPX * mh) - 1, 3, 3); }
+    const night = clock >= 20 || clock < 5.5;
+    ctx.fillStyle = 'rgba(10,8,30,.78)'; ctx.fillRect(mx - 1, my - 11, 40, 10);
+    K().disc(ctx, mx + 4, my - 6, 2, night ? '#dfe6ff' : '#ffd23f'); ctx.fillStyle = '#fff'; ctx.fillText(fmtClock(clock), mx + 9, my - 10);
     if (!veh) {
       const nearCar = cars.concat(traffic).some(c => Math.hypot(c.x - me.x, c.y - me.y) < 15);
       if (nearCar) { ctx.fillStyle = 'rgba(10,8,30,.8)'; ctx.fillRect(2, H - 14, 92, 11); ctx.fillStyle = '#fff'; ctx.fillText('✋ СЕСТЬ В МАШИНУ', 5, H - 12); }
@@ -530,19 +468,23 @@ const City = (() => {
     const k = KEYMAP[e.key]; if (!k) return; keys[k] = down; e.preventDefault();
   };
   const kd = onKey(true), ku = onKey(false);
-  function release() { Object.keys(keys).forEach(k => keys[k] = false); document.querySelectorAll('.citypad [data-hold]').forEach(b => b.classList.remove('hold')); }
-  function bindPad(el) {
-    el.querySelectorAll('[data-hold]').forEach(b => {
-      const set = v => e => { e.preventDefault(); keys[b.dataset.hold] = v; b.classList.toggle('hold', v); };
-      b.addEventListener('pointerdown', e => { b.setPointerCapture && b.setPointerCapture(e.pointerId); set(true)(e); });
-      ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => b.addEventListener(t, set(false)));
-      b.addEventListener('contextmenu', e => e.preventDefault());
-    });
-    el.querySelectorAll('[data-tap]').forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); if (state === 'play') act = true; }));
+  function release() { Object.keys(keys).forEach(k => keys[k] = typeof keys[k] === 'number' ? 0 : false); document.querySelectorAll('.citypad [data-hold], .citypad .stick').forEach(b => b.classList.remove('hold')); }
+  function renderPad() {
+    const box = document.getElementById('cityPad'); if (!box) return;
+    release();
+    const left = pref.ctl === 'dpad'
+      ? '<div class="dpad cdpad"><button class="u" data-hold="up" aria-label="Вверх / газ">▲</button><button class="l" data-hold="left" aria-label="Влево">◀</button><button class="r" data-hold="right" aria-label="Вправо">▶</button><button class="d" data-hold="down" aria-label="Вниз / тормоз">▼</button></div>'
+      : Pad.stickHtml;
+    box.innerHTML = left + '<div class="acts"><button data-hold="fire" aria-label="Огонь">🔫</button><button data-tap="1" aria-label="Сесть или выйти">✋</button></div>';
+    if (pref.ctl !== 'dpad') Pad.stick(box.querySelector('.stick'), (x, y) => { keys.ax = x; keys.ay = y; });
+    Pad.hold(box, keys);
+    box.querySelectorAll('[data-tap]').forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); if (state === 'play') act = true; }));
+    const o = document.getElementById('cityCtl');
+    if (o) o.innerHTML = `<p class="muted">Управление</p><div class="chips"><button class="btn ${pref.ctl !== 'dpad' ? 'primary' : ''}" data-act="cityCtl" data-v="stick">🕹 Джойстик</button><button class="btn ${pref.ctl === 'dpad' ? 'primary' : ''}" data-act="cityCtl" data-v="dpad">⬛ Кнопки</button></div>`;
   }
   function titleScreen() {
     state = 'title';
-    over.innerHTML = `<h3>СВОБОДНЫЙ<br>ГОРОД</h3><p>4 города, трасса и леса.<br>Угоняйте машины, ищите 🔫,<br>встречайте оленей и медведей.<br>Всё мультяшное: без крови</p><button class="arcbtn" data-act="cityStart">ИГРАТЬ</button>`;
+    over.innerHTML = `<h3>СВОБОДНЫЙ<br>ГОРОД</h3><p>6 городов, парк любви, порт,<br>пляжи, ферма, лес, снег и пустыня.<br>День сменяется ночью.<br>Всё мультяшное: без крови</p><button class="arcbtn" data-act="cityStart">ИГРАТЬ</button>`;
     over.hidden = false;
   }
   function mount(el) {
@@ -551,14 +493,12 @@ const City = (() => {
       <div class="row head"><button class="btn round" data-act="closeArcade" aria-label="Назад">‹</button><h2 class="grow">🌆 Свободный город</h2>
         <button class="btn round" data-act="arcMute" id="arcMute" aria-label="Звук">${K().store.mute ? '🔇' : '🔊'}</button></div>
       <div class="arcwrap"><canvas id="cityc" width="${K().W}" height="${K().H}"></canvas><div class="arcover" id="cityOver" hidden></div></div>
-      <div class="arcpad citypad">
-        <div class="dpad"><button class="u" data-hold="up" aria-label="Вверх / газ">▲</button><button class="l" data-hold="left" aria-label="Влево">◀</button><button class="r" data-hold="right" aria-label="Вправо">▶</button><button class="d" data-hold="down" aria-label="Вниз / тормоз">▼</button></div>
-        <div class="acts"><button data-hold="fire" aria-label="Огонь">🔫</button><button data-tap="1" aria-label="Сесть или выйти">✋</button></div>
-      </div>
-      <p class="muted" style="margin:12px 4px">Пешком стрелки двигают вас по сторонам, в машине — газ, тормоз и руль. 🔫 стреляет (сначала найдите оружие на карте), ✋ садится в ближайшую машину (даже чужую) и выходит. Сердечки лечат. Внизу справа мини-карта: четыре города, трасса посередине и леса между ними. Берегитесь медведей! На компьютере: стрелки или WASD, пробел — огонь, E — сесть/выйти.</p>`;
+      <div class="arcpad citypad" id="cityPad"></div>
+      <div class="arcopts" id="cityCtl"></div>
+      <p class="muted" style="margin:12px 4px">Джойстик слева: пешком ведёт в любую сторону, в машине вверх — газ, вниз — тормоз, вбок — руль. 🔫 стреляет (сначала найдите оружие на карте), ✋ садится в ближайшую машину (даже чужую) и выходит. Сердечки лечат. Мини-карта внизу справа показывает весь мир, рядом часы: ночью включаются фонари и фары. Берегитесь медведей, волков и койотов! На компьютере: стрелки или WASD, пробел — огонь, E — сесть/выйти.</p>`;
     cv = el.querySelector('#cityc'); ctx = cv.getContext('2d'); ctx.imageSmoothingEnabled = false; over = el.querySelector('#cityOver');
-    bindPad(el); document.addEventListener('keydown', kd); document.addEventListener('keyup', ku); window.addEventListener('blur', release);
-    reset(); titleScreen(); mounted = true; last = 0; acc = 0; raf = requestAnimationFrame(loop);
+    document.addEventListener('keydown', kd); document.addEventListener('keyup', ku); window.addEventListener('blur', release);
+    reset(); renderPad(); titleScreen(); mounted = true; last = 0; acc = 0; raf = requestAnimationFrame(loop);
   }
   function stop() {
     if (!mounted) return; cancelAnimationFrame(raf); raf = 0; mounted = false; release();
@@ -568,7 +508,8 @@ const City = (() => {
     mount, stop,
     start: () => { if (!mounted) return; reset(); state = 'play'; over.hidden = true; K().beep(520, 0.07, 'square', 0.04, 780); },
     respawn: () => { if (state === 'dead') respawn(); },
-    debug: () => ({ state, me, veh, traffic, cars, peds, animals, bullets, items, stats, wrecks, solidAt, zoneOf, slowAt }),
-    debugSet: o => { Object.assign(me, o.me || {}); if (o.pedsAt) peds.push(Object.assign(newPed(0), o.pedsAt)); if (o.animal) animals.push(Object.assign(newAnimal(0), o.animal)); }
+    ctl: v => { pref.ctl = v === 'dpad' ? 'dpad' : 'stick'; try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* пусто */ } renderPad(); },
+    debug: () => ({ state, me, veh, traffic, cars, peds, animals, bullets, items, stats, wrecks, clock, world: W_, solidAt, slowAt }),
+    debugSet: o => { Object.assign(me, o.me || {}); if ('clock' in o) clock = o.clock; if (o.pedsAt) peds.push(Object.assign(makePed(0, 0, 0), o.pedsAt)); if (o.animal) animals.push(Object.assign({ k: 'rabbit', x: 0, y: 0, ci: 0, ang: 0, t: 99, flee: 0, hp: 1, face: 1, st: 'ok', dn: 0, mv: 1, angry: 0 }, o.animal)); }
   };
 })();

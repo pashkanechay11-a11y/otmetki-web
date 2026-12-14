@@ -15,6 +15,15 @@ const Arcade = (() => {
     { id: 'old', name: '🏘️ Старый квартал', w: [0.05, 0.1, 0.2, 0.5] }
   ];
   let LAY = LAYOUTS[0], SEED = 0;
+  const TOWN_PALS = {
+    base: { road: '#34344a', walk: '#9a9ab2', walk2: '#85859c', line: '#e8c547', roofs: null },
+    harbor: { road: '#34344a', walk: '#9a9ab2', walk2: '#85859c', line: '#e8c547', roofs: ['#5b86e0', '#3f9ac8', '#7a64d8', '#e3a43f', '#d6506f', '#3fa78f'] },
+    tropic: { road: '#4a4a5c', walk: '#e2d2ae', walk2: '#c9b88e', line: '#ffffff', roofs: ['#ff7aa8', '#ffb454', '#5ad1c8', '#ffd84a', '#8fe06a', '#ff8a5c'] },
+    brick: { road: '#3a3636', walk: '#8a7a6a', walk2: '#6e6052', line: '#cfc09a', roofs: ['#a8442e', '#8a3a28', '#b86a3a', '#6a4a3a', '#c28a54', '#7a3a2a'] },
+    neon: { road: '#242438', walk: '#6a6a92', walk2: '#55557a', line: '#ff5fc8', roofs: ['#b04fff', '#2fd6ff', '#ff4f9a', '#4fffa8', '#ffd23f', '#6a7aff'] },
+    sun: { road: '#3e3a44', walk: '#d8b890', walk2: '#bf9a70', line: '#f2e6c0', roofs: ['#ff9f43', '#ee6a5a', '#ffd166', '#06b6a8', '#e07a5f', '#f4a261'] }
+  };
+  let PAL = TOWN_PALS.base;
   const blockKind = (bx, by) => { const r = hs(bx + 7 + SEED, by + 3), w = LAY.w; return r < w[0] ? 'park' : r < w[1] ? 'pond' : r < w[2] ? 'plaza' : r < w[3] ? 'market' : 'house'; };
   const solidKind = (kind, tx, ty) => {
     const ox = tx % 8, oy = ty % 8;
@@ -44,7 +53,7 @@ const Arcade = (() => {
   const getMap = id => { useLayout(); const key = LAY.id + '|' + id; return maps[key] || (maps[key] = buildMap((THEMES.find(t => t.id === id) || THEMES[0]).tint)); };
   const disc = (g, cx, cy, r, col) => { g.fillStyle = col; for (let dy = -r; dy <= r; dy++) { const w = Math.floor(Math.sqrt(r * r - dy * dy + 0.5)); g.fillRect(cx - w, cy + dy, 2 * w + 1, 1); } };
   function drawSpecial(g, kind, x0, y0, bx, by) {
-    g.fillStyle = '#9a9ab2'; g.fillRect(x0, y0, 40, 40);
+    g.fillStyle = PAL.walk; g.fillRect(x0, y0, 40, 40);
     if (kind === 'pond') {
       g.fillStyle = '#7c7c94'; g.fillRect(x0, y0, 40, 40);
       g.fillStyle = '#2f74c0'; g.fillRect(x0 + 2, y0 + 2, 36, 36);
@@ -70,10 +79,10 @@ const Arcade = (() => {
   function buildMap(tint) {
     const c = document.createElement('canvas'); c.width = c.height = PX;
     const g = c.getContext('2d');
-    g.fillStyle = '#34344a'; g.fillRect(0, 0, PX, PX);                    // асфальт
+    g.fillStyle = PAL.road; g.fillRect(0, 0, PX, PX);                    // асфальт
     for (let k = 0; k < BLOCKS; k++) {                                     // разметка
       const o = k * 64 + 12;
-      g.fillStyle = '#e8c547';
+      g.fillStyle = PAL.line;
       for (let p = 0; p < PX; p += 8) {
         if (!isRoad(Math.floor(o / T), Math.floor(p / T)) || (p % 64) < 24) continue;
         g.fillRect(o - 1, p, 1, 4);
@@ -93,9 +102,9 @@ const Arcade = (() => {
           g.fillStyle = '#5a3a22'; g.fillRect(tx * T + 3, ty * T + 6, 2, 2);
         }
       } else {
-        g.fillStyle = '#9a9ab2'; g.fillRect(x0, y0, 40, 40);                // тротуар
-        g.fillStyle = '#85859c'; g.fillRect(x0, y0 + 39, 40, 1); g.fillRect(x0 + 39, y0, 1, 40);
-        const col = ROOF[Math.floor(hs(bx + SEED, by) * ROOF.length)];
+        g.fillStyle = PAL.walk; g.fillRect(x0, y0, 40, 40);                // тротуар
+        g.fillStyle = PAL.walk2; g.fillRect(x0, y0 + 39, 40, 1); g.fillRect(x0 + 39, y0, 1, 40);
+        const RF = PAL.roofs || ROOF, col = RF[Math.floor(hs(bx + SEED, by) * RF.length)];
         g.fillStyle = '#20202e'; g.fillRect(x0 + 6, y0 + 8, 30, 30);      // тень
         g.fillStyle = col; g.fillRect(x0 + 4, y0 + 4, 30, 30);
         g.fillStyle = 'rgba(255,255,255,.28)'; g.fillRect(x0 + 4, y0 + 4, 30, 2); g.fillRect(x0 + 4, y0 + 4, 2, 30);
@@ -125,8 +134,10 @@ const Arcade = (() => {
   const TRAFFIC = [['#4f8dff', '#8cb4ff'], ['#ffb15c', '#ffd199'], ['#8dff7a', '#c1ffb5'], ['#c28bff', '#dcbcff'], ['#f2f2f2', '#ffffff']].map(carColors);
 
   let cv, ctx, wrap, over, raf = 0, last = 0, acc = 0, mounted = false;
-  const keys = { left: false, right: false, gas: false, brake: false };
-  let store = { best: 0, bestD: 0, mute: false, theme: 'day', car: 0, mode: 'date', layout: 'city' };
+  const keys = { left: false, right: false, gas: false, brake: false, axis: 0 };
+  const steerNow = () => Math.max(-1, Math.min(1, (keys.right ? 1 : 0) - (keys.left ? 1 : 0) + keys.axis));
+  const gasOn = () => keys.gas || (store.auto && !keys.brake);
+  let store = { best: 0, bestD: 0, mute: false, theme: 'day', car: 0, mode: 'date', layout: 'city', ctl: 'wheel', auto: false };
   try { Object.assign(store, JSON.parse(localStorage.getItem(STORE)) || {}); } catch (e) { /* пусто */ }
   const persist = () => { try { localStorage.setItem(STORE, JSON.stringify(store)); } catch (e) { /* пусто */ } };
 
@@ -202,9 +213,9 @@ const Arcade = (() => {
   // ---- логика ----
   function blocked(x, y) { const r = 3; return solidAt(x - r, y) || solidAt(x + r, y) || solidAt(x, y - r) || solidAt(x, y + r); }
   function stepCar() {
-    const steer = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    const steer = steerNow();
     const slow = grassAt(car.x, car.y) ? 0.55 : 1, max = 1.5 * slow;
-    if (keys.gas) car.v += 0.05; else if (keys.brake) car.v -= 0.07; else car.v *= 0.97;
+    if (gasOn()) car.v += 0.05; else if (keys.brake) car.v -= 0.07; else car.v *= 0.97;
     car.v = clamp(car.v * 0.995, -0.7, max);
     if (Math.abs(car.v) < 0.01) car.v = 0;
     car.a += steer * 0.05 * clamp(car.v / 0.9, -1, 1);
@@ -363,7 +374,7 @@ const Arcade = (() => {
     if (state !== 'play') { rd.scroll += 1.2; if (shake > 0) shake -= 0.5; return; }
     const base = 1.8 + Math.min(2.6, rd.dist / 7000), want = base + (keys.gas ? 1.1 : 0) - (keys.brake ? 0.8 : 0);
     rd.v += (want - rd.v) * 0.04;
-    const steer = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    const steer = steerNow();
     if (rd.slip > 0) { rd.slip--; rd.vx += Math.sin(tick / 4) * 0.12 + (Math.random() - 0.5) * 0.05; }
     rd.vx = clamp((rd.vx + steer * 0.24) * 0.82, -2.3, 2.3);
     rd.x = clamp(rd.x + rd.vx, 27, 133);
@@ -505,7 +516,7 @@ const Arcade = (() => {
   const KEYMAP = { ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', ArrowUp: 'gas', w: 'gas', ArrowDown: 'brake', s: 'brake' };
   const onKey = down => e => { const k = KEYMAP[e.key]; if (!k) return; keys[k] = down; e.preventDefault(); };
   const kd = onKey(true), ku = onKey(false);
-  function release() { keys.left = keys.right = keys.gas = keys.brake = false; document.querySelectorAll('.arcpad [data-hold]').forEach(b => b.classList.remove('hold')); }
+  function release() { keys.left = keys.right = keys.gas = keys.brake = false; keys.axis = 0; document.querySelectorAll('.arcpad [data-hold], .arcpad .wheel').forEach(b => b.classList.remove('hold')); }
   function holdHandlers(el) {
     el.querySelectorAll('[data-hold]').forEach(b => {
       const set = v => e => { e.preventDefault(); keys[b.dataset.hold] = v; b.classList.toggle('hold', v); };
@@ -515,12 +526,28 @@ const Arcade = (() => {
     });
   }
 
+  function renderPad() {
+    const box = document.getElementById('arcPad'); if (!box) return;
+    release();
+    const road = store.mode === 'road', showGas = road || !store.auto;
+    if (store.ctl === 'wheel') {
+      box.className = 'arcpad wheelpad';
+      box.innerHTML = Pad.wheelHtml + `<div class="pedals">${showGas ? '<button class="pedal gas" data-hold="gas" aria-label="Газ">ГАЗ ▲</button>' : ''}<button class="pedal brake ${showGas ? '' : 'big'}" data-hold="brake" aria-label="Тормоз">ТОРМОЗ ▼</button></div>`;
+      Pad.wheel(box.querySelector('.wheel'), a => { keys.axis = a; });
+    } else {
+      box.className = 'arcpad btnpad';
+      box.innerHTML = `<div class="lr"><button data-hold="left" aria-label="Влево">◀</button><button data-hold="right" aria-label="Вправо">▶</button></div>
+        <div class="ud"><button data-hold="brake" aria-label="Тормоз">▼</button>${showGas ? '<button data-hold="gas" aria-label="Газ">▲</button>' : ''}</div>`;
+    }
+    Pad.hold(box, keys);
+  }
   let optsEl = null;
   function renderOpts() {
     if (!optsEl) return;
     const b = (k, v, label, on, lock) => `<button class="btn ${on ? 'primary' : ''}" data-act="arcOpt" data-k="${k}" data-v="${v}" ${lock ? 'disabled' : ''}>${label}</button>`;
     const ghost = (() => { try { const g = Us.ghosts(); return (g.mine ? '👻 ваш призрак: ' + g.mine.score : '') + (g.theirs ? (g.mine ? ' · ' : '👻 ') + 'призрак партнёра: ' + g.theirs.score : ''); } catch (e) { return ''; } })();
     optsEl.innerHTML = `
+      <p class="muted">Управление</p><div class="chips">${b('ctl', 'wheel', '🎡 Руль', store.ctl === 'wheel')}${b('ctl', 'btn', '⬛ Кнопки', store.ctl === 'btn')}${b('auto', store.auto ? 0 : 1, store.auto ? '⚡ Авто-газ: вкл' : '⚡ Авто-газ: выкл', store.auto)}</div>
       <p class="muted">Режим</p><div class="chips">${b('mode', 'date', '💕 Свидание', store.mode === 'date')}${b('mode', 'deliver', '📦 Доставка', store.mode === 'deliver')}${b('mode', 'road', '🛣️ Трасса', store.mode === 'road')}</div>
       <p class="muted">Карта</p><div class="chips">${LAYOUTS.map(l => b('layout', l.id, l.name, store.layout === l.id)).join('')}</div>
       <p class="muted">Город</p><div class="chips">${THEMES.map(t => b('theme', t.id, t.name + (okTheme(t) ? '' : ' 🔒' + t.need), store.theme === t.id, !okTheme(t))).join('')}</div>
@@ -533,17 +560,14 @@ const Arcade = (() => {
       <div class="row head"><button class="btn round" data-act="closeArcade" aria-label="Назад">‹</button><h2 class="grow">🚗 Love Drive</h2>
         <button class="btn round" data-act="arcMute" id="arcMute" aria-label="Звук">${store.mute ? '🔇' : '🔊'}</button></div>
       <div class="arcwrap"><canvas id="arc" width="${W}" height="${H}"></canvas><div class="arcover" id="arcOver" hidden></div></div>
-      <div class="arcpad">
-        <div class="lr"><button data-hold="left" aria-label="Влево">◀</button><button data-hold="right" aria-label="Вправо">▶</button></div>
-        <div class="ud"><button data-hold="brake" aria-label="Тормоз">▼</button><button data-hold="gas" aria-label="Газ">▲</button></div>
-      </div>
+      <div class="arcpad" id="arcPad"></div>
       <div class="arcopts" id="arcOpts"></div>
-      <p class="muted" style="margin:12px 4px">Газ и тормоз справа, руль слева. На компьютере: стрелки или WASD. Столкновение отнимает 3 секунды, ❤ добавляет 2, 🎁 добавляет 5.</p>`;
+      <p class="muted" style="margin:12px 4px">Руль слева: ведите пальцем по полосе. Педали справа. На компьютере: стрелки или WASD. Столкновение отнимает 3 секунды, ❤ добавляет 2, 🎁 добавляет 5. В «Трассе» газ даёт ускорение.</p>`;
     cv = el.querySelector('#arc'); ctx = cv.getContext('2d'); ctx.imageSmoothingEnabled = false;
     over = el.querySelector('#arcOver'); wrap = el;
     optsEl = el.querySelector('#arcOpts'); if (!THEMES.some(t => t.id === store.theme && okTheme(t))) store.theme = 'day'; if (!CARS[store.car] || !okCar(CARS[store.car])) store.car = 0;
     mapCanvas = getMap(store.theme); snapUnlocks();
-    holdHandlers(el);
+    renderPad();
     document.addEventListener('keydown', kd); document.addEventListener('keyup', ku);
     window.addEventListener('blur', release);
     players = 1; turn = 0; scores = [0, 0]; traffic = [];
@@ -562,7 +586,7 @@ const Arcade = (() => {
     kit: {
       PX, T, W, H, DX, DY, clamp, hs, store, beep, solid: solidAt, grass: grassAt, getMap, useLayout, disc, roadSpot,
       HEART, CAR, PALS, TRAFFIC, carColors, makeTraffic: newTraffic, stepTraffic,
-      townMap: (layId, seed) => { const sl = LAY, ss = SEED; LAY = LAYOUTS.find(l => l.id === layId) || LAYOUTS[0]; SEED = seed | 0; const c = buildMap(null); LAY = sl; SEED = ss; return c; },
+      townMap: (layId, seed, pal) => { const sl = LAY, ss = SEED, sp = PAL; LAY = LAYOUTS.find(l => l.id === layId) || LAYOUTS[0]; SEED = seed | 0; PAL = TOWN_PALS[pal] || TOWN_PALS.base; const c = buildMap(null); LAY = sl; SEED = ss; PAL = sp; return c; },
       solidFor: (layId, seed, x, y) => { const sl = LAY, ss = SEED; LAY = LAYOUTS.find(l => l.id === layId) || LAYOUTS[0]; SEED = seed | 0; const r = solidAt(x, y); LAY = sl; SEED = ss; return r; },
       layouts: LAYOUTS
     },
@@ -570,10 +594,12 @@ const Arcade = (() => {
     opt: (k, v) => {
       if (state === 'play') return;
       if (k === 'mode') store.mode = v === 'deliver' ? 'deliver' : v === 'road' ? 'road' : 'date';
+      if (k === 'ctl') store.ctl = v === 'btn' ? 'btn' : 'wheel';
+      if (k === 'auto') store.auto = String(v) === '1';
       if (k === 'layout') { const l = LAYOUTS.find(x => x.id === v); if (l) store.layout = l.id; }
       if (k === 'theme') { const t = THEMES.find(x => x.id === v); if (t && okTheme(t)) store.theme = t.id; }
       if (k === 'car') { const c = CARS[+v]; if (c && okCar(c)) store.car = c.id; }
-      persist(); mapCanvas = getMap(store.theme); titleScreen();
+      persist(); mapCanvas = getMap(store.theme); renderPad(); titleScreen();
     },
     win: () => { try { Us.recordWin({ game: 'Love Drive' }); } catch (e) { /* нет раздела */ } },
     restart: () => { turn = 0; scores = [0, 0]; startRun(); },

@@ -825,6 +825,7 @@ const actions = {
   openCity: () => { arcadeOpen = true; City.mount($('#page-games')); },
   cityStart: () => City.start(),
   cityRespawn: () => City.respawn(),
+  cityCtl: b => City.ctl(b.dataset.v),
   arcOpt: b => Arcade.opt(b.dataset.k, b.dataset.v),
   arcWin: () => Arcade.win(),
   openSnake: () => { arcadeOpen = true; Snake.mount($('#page-games')); },
@@ -833,6 +834,7 @@ const actions = {
   snkPlayers: b => Snake.setPlayers(+b.dataset.n),
   snkMute: () => Snake.toggleMute(),
   snkOpt: b => Snake.opt(b.dataset.v),
+  snkCtl: b => Snake.ctl(b.dataset.v),
   snkWin: () => Snake.win(),
   openStart: () => {
     if (!game.adultOk) return adultSheet('startOk', '');

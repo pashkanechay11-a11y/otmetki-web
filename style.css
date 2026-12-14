@@ -255,7 +255,35 @@ textarea{width:100%;resize:vertical;font:inherit;color:inherit;background:rgba(v
 .slide{min-width:86%;scroll-snap-align:center;padding:26px 18px;text-align:center;border-radius:26px}
 .slide .ico{font-size:40px}.slide h3{margin:6px 0}.slide b{display:block;font-size:56px;line-height:1.15}.slide p{font-size:14px;opacity:.8;margin-top:8px}
 .arcopts{max-width:480px;margin:14px auto 0}.arcopts .muted{margin:8px 4px 0;font-size:13px}.arcopts .btn:disabled{opacity:.45}
-.snkpad{justify-content:center}.dpad{display:grid;grid-template-columns:repeat(3,72px);grid-template-rows:repeat(3,64px);gap:6px;touch-action:none}
+.snkpad{justify-content:center}.dpad{display:grid;grid-template-columns:repeat(3,88px);grid-template-rows:repeat(3,74px);gap:8px;touch-action:none;margin:0 auto}
 .dpad .u{grid-area:1/2}.dpad .l{grid-area:2/1}.dpad .r{grid-area:2/3}.dpad .d{grid-area:3/2}
-.dpad button{width:72px;height:64px}
+.dpad button{width:88px;height:74px}
 .citypad{align-items:flex-end}.citypad .acts{display:flex;flex-direction:column;gap:12px}.citypad .acts button{width:84px;height:84px;border-radius:50%;font-size:30px}
+.arcpad.wheelpad{gap:14px;align-items:stretch}
+.wheel{flex:1.5;min-height:112px;border-radius:26px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;touch-action:none;user-select:none;
+  background:rgba(var(--tint),.12);border:1px solid rgba(var(--tint),.28);color:var(--ink)}
+.wheel.hold{background:rgba(255,95,162,.28)}
+.wheel .wknob{width:78px;height:78px;transition:transform .08s linear;pointer-events:none}
+.wheel .whint{font-size:11px;opacity:.65;pointer-events:none}
+.pedals{flex:1;display:flex;flex-direction:column;gap:10px}
+.arcpad .pedal{flex:1;width:auto;height:auto;min-height:58px;border-radius:22px;font:800 15px ui-monospace,Menlo,Consolas,monospace;letter-spacing:1px}
+.arcpad .pedal.gas{background:rgba(80,220,140,.28);border-color:rgba(80,220,140,.5)}
+.arcpad .pedal.brake{background:rgba(255,95,95,.22);border-color:rgba(255,95,95,.45)}
+.arcpad .pedal.big{min-height:112px}
+.stick{width:150px;height:150px;border-radius:50%;position:relative;touch-action:none;user-select:none;background:rgba(var(--tint),.12);border:1px solid rgba(var(--tint),.3)}
+.stick::before{content:'';position:absolute;inset:34px;border-radius:50%;border:1px dashed rgba(var(--tint),.25)}
+.stick .sknob{position:absolute;left:50%;top:50%;width:62px;height:62px;margin:-31px 0 0 -31px;border-radius:50%;background:rgba(255,95,162,.55);border:2px solid rgba(255,255,255,.55);pointer-events:none}
+.stick.hold{background:rgba(255,95,162,.16)}
+.snkzone{max-width:480px;margin:14px auto 0;touch-action:none;user-select:none}
+.snkzone.swipe,.snkzone.tap{touch-action:none}
+.swipezone{height:190px;border-radius:26px;border:2px dashed rgba(var(--tint),.35);background:rgba(var(--tint),.08);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:15px;text-align:center;line-height:1.35}
+.swipezone small{opacity:.65;font-size:12px}
+.tapzone{display:flex;gap:12px}
+.tapzone button{flex:1;height:150px;border-radius:26px;font-size:46px;color:var(--ink);background:rgba(var(--tint),.16);border:1px solid rgba(var(--tint),.3);display:flex;flex-direction:column;align-items:center;justify-content:center;touch-action:none}
+.tapzone button small{font-size:13px;opacity:.7;font-family:ui-monospace,Menlo,Consolas,monospace}
+.tapzone button:active{background:rgba(255,95,162,.4)}
+.arcwrap{touch-action:none}
+.citypad{justify-content:space-between;align-items:center}
+.citypad .cdpad{grid-template-columns:repeat(3,64px);grid-template-rows:repeat(3,56px);gap:6px;margin:0}
+.citypad .cdpad button{width:64px;height:56px}
+.citypad .acts{display:flex;flex-direction:column;gap:12px}.citypad .acts button{width:84px;height:84px;border-radius:50%;font-size:30px}

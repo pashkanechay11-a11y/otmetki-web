@@ -1,21 +1,23 @@
-/* Генератор большого мира для «Свободного города»: 7×3 области по 344 пикселя, между рядами две трассы.
-   Города (разные карты и палитры), лес, снег, пустыня, ферма, пляж, порт и парк любви. Мир одинаковый при каждом запуске. */
+/* Генератор большого мира для «Свободного города»: 7×4 области по 344 пикселя, между рядами три трассы.
+   Города, аэропорт, военная база, автодром, торговый центр, мотель с заправкой, лес, снег, пустыня, ферма, пляж, порт и парк любви.
+   Возвращает карту, коллизии, точки взаимодействия (СТО, оружейка, кафе, заправка, миссии) и взрывоопасные бочки. */
 const World = (() => {
-  const T = 8, CELL = 344, HW = 80, COLS = 7, ROWS = 3, CT = 43;
+  const T = 8, CELL = 344, HW = 80, COLS = 7, ROWS = 4, CT = 43;
   const WPX = COLS * CELL, HPX = ROWS * CELL + (ROWS - 1) * HW, WT = WPX / T, HT = HPX / T;
   const rowY = r => r * (CELL + HW);
-  const HWYS = [CELL, 2 * CELL + HW];
+  const HWYS = [CELL, 2 * CELL + HW, 3 * CELL + 2 * HW];
   const town = (name, lay, seed, pal) => ({ t: 'town', name, lay, seed, pal });
   const MAP = [
-    [{ t: 'snow', name: 'СНЕЖНЫЙ ПИК' }, { t: 'forest', name: 'ТИХИЙ ЛЕС' }, town('СЕРДЕЧНАЯ ГАВАНЬ', 'city', 0, 'harbor'), { t: 'farm', name: 'ЗОЛОТЫЕ ПОЛЯ', mill: true }, town('УЮТНЫЙ ХОЛМ', 'resort', 5, 'tropic'), { t: 'forest', name: 'ГЛУХАЯ ЧАЩА' }, { t: 'snow', name: 'ЛЕДЯНОЙ ПЕРЕВАЛ' }],
-    [{ t: 'desert', name: 'КАНЬОН' }, town('СТАРЫЙ ГОРОД', 'old', 9, 'brick'), { t: 'park', name: 'ПАРК ЛЮБВИ' }, { t: 'forest', name: 'СОСНОВЫЙ БОР' }, town('ТЁПЛЫЕ КЛЮЧИ', 'city', 13, 'neon'), { t: 'farm', name: 'ЯБЛОНЕВАЯ ДОЛИНА' }, { t: 'desert', name: 'ПЕСЧАНАЯ ПУСТЫНЯ' }],
-    [{ t: 'beach', name: 'САХАРНЫЙ БЕРЕГ' }, { t: 'port', name: 'ЖЕЛЕЗНЫЙ ПОРТ' }, town('ЛУННЫЙ БЕРЕГ', 'resort', 21, 'sun'), { t: 'farm', name: 'ВЕТРЯНАЯ МЕЛЬНИЦА' }, town('ЦВЕТНАЯ СЛОБОДА', 'old', 27, 'harbor'), { t: 'port', name: 'МАЯЧНАЯ ГАВАНЬ' }, { t: 'beach', name: 'ЗАКАТНЫЙ ПЛЯЖ' }]
+    [{ t: 'snow', name: 'СНЕЖНЫЙ ПИК' }, { t: 'military', name: 'ВОЕННАЯ БАЗА' }, town('СЕРДЕЧНАЯ ГАВАНЬ', 'city', 0, 'harbor'), { t: 'farm', name: 'ЗОЛОТЫЕ ПОЛЯ', mill: true }, town('УЮТНЫЙ ХОЛМ', 'resort', 5, 'tropic'), { t: 'forest', name: 'ГЛУХАЯ ЧАЩА' }, { t: 'snow', name: 'ЛЕДЯНОЙ ПЕРЕВАЛ' }],
+    [{ t: 'desert', name: 'КАНЬОН' }, town('СТАРЫЙ ГОРОД', 'old', 9, 'brick'), { t: 'park', name: 'ПАРК ЛЮБВИ' }, { t: 'mall', name: 'ТОРГОВЫЙ ЦЕНТР' }, town('ТЁПЛЫЕ КЛЮЧИ', 'city', 13, 'neon'), { t: 'motel', name: 'МОТЕЛЬ У ТРАССЫ' }, { t: 'desert', name: 'ПЕСЧАНАЯ ПУСТЫНЯ' }],
+    [{ t: 'forest', name: 'ТИХИЙ ЛЕС' }, { t: 'race', name: 'АВТОДРОМ' }, town('ЛУННЫЙ БЕРЕГ', 'resort', 21, 'sun'), { t: 'farm', name: 'ВЕТРЯНАЯ МЕЛЬНИЦА' }, town('ЦВЕТНАЯ СЛОБОДА', 'old', 27, 'harbor'), { t: 'airport', name: 'АЭРОПОРТ' }, { t: 'forest', name: 'СОСНОВЫЙ БОР' }],
+    [{ t: 'beach', name: 'САХАРНЫЙ БЕРЕГ' }, { t: 'port', name: 'ЖЕЛЕЗНЫЙ ПОРТ' }, { t: 'beach', name: 'ПАЛЬМОВАЯ БУХТА' }, town('ЮЖНЫЙ КВАРТАЛ', 'city', 33, 'neon'), { t: 'port', name: 'МАЯЧНАЯ ГАВАНЬ' }, { t: 'motel', name: 'ПРИБРЕЖНЫЙ МОТЕЛЬ' }, { t: 'beach', name: 'ЗАКАТНЫЙ ПЛЯЖ' }]
   ];
   const ANIMALS = {
     forest: [['rabbit', 0.5], ['deer', 0.35], ['bear', 0.15]], snow: [['rabbit', 0.4], ['deer', 0.3], ['wolf', 0.3]],
     desert: [['camel', 0.35], ['coyote', 0.3], ['rabbit', 0.35]], farm: [['cow', 0.5], ['sheep', 0.5]], beach: [['crab', 1]]
   };
-  const PEDS = { town: 8, park: 12, port: 4, beach: 6, farm: 2 };
+  const PEDS = { town: 8, park: 12, port: 4, beach: 6, farm: 2, mall: 12, airport: 6, race: 8, motel: 5, military: 3 };
   const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
   function build(K) {
@@ -23,7 +25,7 @@ const World = (() => {
     const canvas = document.createElement('canvas'); canvas.width = WPX; canvas.height = HPX;
     const g = canvas.getContext('2d');
     const solid = new Uint8Array(WT * HT), slow = new Uint8Array(WT * HT);
-    const lights = [], extras = [], cells = [];
+    const lights = [], extras = [], cells = [], pois = [], barrels = [];
     let cell, rng, occ;
     const X = lx => cell.x + lx * T, Y = ly => cell.y + ly * T;
     const idx = (lx, ly) => (cell.ty0 + ly) * WT + cell.tx0 + lx;
@@ -34,6 +36,8 @@ const World = (() => {
     const R = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
     const disc = (cx, cy, r, c) => K.disc(g, Math.round(cx), Math.round(cy), r, c);
     const light = (x, y, r, c) => lights.push({ x, y, r, c: c || '#ffd890' });
+    const poi = (x, y, type, label) => pois.push({ x, y, type, label });
+    const barrel = (x, y, kind) => barrels.push({ x, y, kind: kind || 'barrel', hp: 1 });
     const pick = a => a[Math.floor(rng() * a.length)];
     const isTrack = (lx, ly) => (ly >= 16 && ly <= 18) || (lx >= 16 && lx <= 18);
     function markTracks() { for (let ly = 0; ly < CT; ly++) for (let lx = 0; lx < CT; lx++) if (isTrack(lx, ly)) occ[ly * CT + lx] = 1; }
@@ -123,6 +127,12 @@ const World = (() => {
     }
     function planks(lx, ly, w, h, col) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const x = X(lx + i), y = Y(ly + j); R(x, y, T, T, col || '#a07040'); R(x, y + 3, T, 1, '#80542c'); R(x + (j % 2 ? 2 : 6), y, 1, T, '#80542c'); S(lx + i, ly + j, 0); SL(lx + i, ly + j, 0); } }
     function boat(lx, ly, col) { const x = X(lx), y = Y(ly); SR(lx, ly, 3, 2); R(x + 1, y + 3, 22, 9, '#00000030'); R(x, y + 2, 22, 9, col); R(x + 1, y + 2, 20, 3, '#f2f2f2'); R(x + 4, y + 5, 8, 4, '#4a2f1a'); R(x + 18, y + 4, 4, 1, '#ffffff'); }
+    function jet(x, y, col) {
+      R(x + 2, y + 10, 32, 8, '#00000030');
+      R(x, y + 8, 34, 8, col || '#e8eef8'); R(x + 28, y + 9, 8, 6, '#cfd8e8'); R(x + 30, y + 10, 4, 4, '#3a6aa0');
+      R(x + 10, y, 8, 24, '#d8e0ec'); R(x + 12, y + 1, 3, 22, '#ff4f6d');
+      R(x + 1, y + 4, 4, 16, '#cfd8e8'); R(x + 1, y + 4, 2, 16, '#ff4f6d');
+    }
 
     // ---- общая «дикая» область ----
     function wild(cfg) {
@@ -209,7 +219,7 @@ const World = (() => {
           if (h < 0.035) { S(lx, ly); tree('palm', x, y, 0); } else { const d = hs(lx * 11, ly * 7); if (d < 0.05) { R(x + 2, y + 5, 4, 2, '#e8826a'); R(x + 3, y + 4, 2, 1, '#fff'); } else if (d < 0.08) { R(x + 1, y + 6, 6, 1, '#fff8e0'); } }
         }
         for (let ly = 0; ly < 29; ly++) for (let lx = 0; lx < CT; lx++) if (!isTrack(lx, ly)) SL(lx, ly);
-        extras.push({ x: X(25), y: Y(17.5), a: 0 });
+        extras.push({ x: X(25), y: Y(17.5), a: 0, cls: 'sport' });
       },
       port() {
         R(cell.x, cell.y, CELL, CELL, '#8d8d9c');
@@ -226,7 +236,10 @@ const World = (() => {
         { const p = reserve(3, 3, 1, 22, 28); if (p) { const x = X(p[0]), y = Y(p[1]); SR(p[0], p[1], 3, 3); R(x, y, 24, 24, '#ffc83a'); R(x + 3, y + 3, 18, 18, '#e8a020'); R(x + 10, y + 10, 4, 4, '#3a3a46'); R(x, y + 11, 24, 2, '#3a3a46'); R(x + 11, y + 22, 2, 2, '#222'); } }
         { const x = X(38), y = Y(25); hold(38, 24, 3, 5, 1); SR(38, 26, 2, 2); R(x + 2, y + 16, 12, 16, '#f2f2f2'); R(x + 2, y + 20, 12, 4, '#d83a3a'); R(x + 4, y + 10, 8, 7, '#f2f2f2'); R(x + 3, y + 7, 10, 3, '#d83a3a'); R(x + 5, y + 2, 6, 5, '#ffd23f'); light(x + 8, y + 5, 60, '#fff0a0'); }
         for (let i = 4; i < 40; i += 7) light(X(i), Y(15.5), 18, '#ffe8b0');
+        // бочки в порту
+        for (const [bx, by] of [[21, 21], [23, 21], [12, 23], [30, 20]]) barrel(X(bx) + 4, Y(by) + 4, 'barrel');
         extras.push({ x: X(25), y: Y(17.5), a: 0 });
+        poi(X(17) + 4, Y(25), 'mission', '📞 ЗАКАЗ В ПОРТУ');
       },
       park() {
         R(cell.x, cell.y, CELL, CELL, '#5db55a');
@@ -248,9 +261,9 @@ const World = (() => {
           g.fillStyle = '#ff4f6d'; for (let r = 0; r < 7; r++) for (let c = 0; c < 9; c++) if ('.xx.xx...,xxxxxxxx.,xxxxxxxx.,.xxxxxx..,..xxxx...,...xx....,....x....'.split(',')[r] && '.xx.xx...,xxxxxxxx.,xxxxxxxx.,.xxxxxx..,..xxxx...,...xx....,....x....'.split(',')[r][c] === 'x') g.fillRect(cx - 9 + c * 2, cy + 14 + r * 2 - 22, 2, 2); }
         // киоски
         for (const lx of [26, 31, 36]) { const x = X(lx), y = Y(3); SR(lx, 3, 3, 2); R(x + 2, y + 3, 24, 16, '#20202e'); R(x, y, 24, 16, '#f2e6c8'); for (let i = 0; i < 24; i += 6) R(x + i, y, 3, 7, ['#ff6f91', '#5ab8ff', '#ffd23f'][(lx + i) % 3]); R(x + 8, y + 9, 8, 7, '#7a4a2a'); light(x + 12, y + 8, 20, '#ffd0a0'); }
+        poi(X(32) + 4, Y(6) + 4, 'cafe', '🍔 КАФЕ ПАРКА');
         // клумба-сердце
         { const hx = X(28), hy = Y(11), H = ['..xx..xx..', '.xxxxxxxx.', '.xxxxxxxx.', '..xxxxxx..', '...xxxx...', '....xx....']; for (let r = 0; r < H.length; r++) for (let c = 0; c < H[r].length; c++) if (H[r][c] === 'x') R(hx + c * 4, hy + r * 4, 4, 4, ['#ff4f6d', '#ff8cc0', '#ffd23f'][(r + c) % 3]); }
-        // скамейки и деревья
         for (const [bx, by] of [[14, 15], [20, 19], [14, 19], [20, 15], [26, 19], [32, 15], [8, 19]]) R(X(bx), Y(by) + 5, 12, 3, '#8a5a30');
         for (let ly = 0; ly < CT; ly++) for (let lx = 0; lx < CT; lx++) {
           if (isTrack(lx, ly) || occ[ly * CT + lx]) continue;
@@ -258,6 +271,142 @@ const World = (() => {
           if (h < 0.1) { S(lx, ly); tree('round', x, y, hs(lx, ly)); } else if (h < 0.16) { R(x + 2, y + 3, 1, 1, ['#ff9fc4', '#fff', '#ffd23f'][lx % 3]); R(x + 5, y + 5, 1, 1, '#ff6f91'); }
         }
         extras.push({ x: X(21), y: Y(17.5), a: 0 });
+      },
+      // ---- НОВЫЕ ЛОКАЦИИ ----
+      airport() {
+        R(cell.x, cell.y, CELL, CELL, '#5d7a58');
+        // бетонное поле
+        R(X(2), Y(2), 39 * T, 39 * T, '#7d828f');
+        // взлётно-посадочная полоса (горизонтальная)
+        R(X(1), Y(22), 41 * T, 11 * T, '#2d2f3c');
+        R(X(1), Y(22), 41 * T, 2, '#f2f2f2'); R(X(1), Y(33) - 2, 41 * T, 2, '#f2f2f2');
+        for (let lx = 3; lx < 40; lx += 4) R(X(lx), Y(27) + 3, 16, 2, '#f2f2f2');
+        for (let lx = 2; lx < 41; lx += 5) { R(X(lx), Y(22) + 2, 2, 2, '#5ab8ff'); R(X(lx), Y(32) + 4, 2, 2, '#5ab8ff'); light(X(lx) + 1, Y(22) + 3, 16, '#80c8ff'); light(X(lx) + 1, Y(32) + 5, 16, '#80c8ff'); }
+        // подъездная дорога к трассе
+        for (let ly = 0; ly < 22; ly++) for (let lx = 16; lx <= 18; lx++) R(X(lx), Y(ly), T, T, '#3a3a4a');
+        // терминал
+        SR(4, 4, 10, 6); R(X(4) + 3, Y(4) + 4, 80, 48, '#20202e'); R(X(4), Y(4), 80, 48, '#cfd8e8'); R(X(4), Y(4), 80, 10, '#3a6aa0');
+        for (let i = 4; i < 74; i += 8) R(X(4) + i, Y(4) + 38, 5, 8, '#8fd0ff');
+        light(X(9), Y(10) + 4, 30, '#d0ecff');
+        // диспетчерская вышка
+        SR(22, 4, 4, 4); R(X(22) + 3, Y(4) + 4, 32, 32, '#20202e'); R(X(22), Y(4), 32, 32, '#b8c0d0'); R(X(22) + 4, Y(4) + 4, 24, 24, '#3a6aa0'); R(X(22) + 10, Y(4) + 10, 12, 12, '#ff4f6d'); light(X(24), Y(6), 34, '#ff8090');
+        // ангар
+        SR(29, 4, 10, 7); R(X(29) + 3, Y(4) + 4, 80, 56, '#20202e'); R(X(29), Y(4), 80, 56, '#6a7284');
+        for (let i = 0; i < 80; i += 8) R(X(29) + i, Y(4), 3, 56, '#7a8294');
+        R(X(29) + 16, Y(4) + 48, 48, 8, '#222430');
+        // самолёты на стоянке
+        SR(6, 14, 5, 3); jet(X(6), Y(14), '#f4f8ff');
+        SR(30, 14, 5, 3); jet(X(30), Y(14), '#ffe45c');
+        // бочки с авиатопливом
+        for (const [bx, by] of [[27, 11], [27, 13], [39, 15]]) barrel(X(bx) + 4, Y(by) + 4, 'barrel');
+        extras.push({ x: X(17) + 4, y: Y(14), a: Math.PI / 2, cls: 'sport' }, { x: X(24), y: Y(17), a: 0, cls: 'sport' });
+        poi(X(12), Y(11) + 4, 'mission', '📞 РЕЙС ИЗ АЭРОПОРТА');
+        poi(X(34), Y(12) + 4, 'gas', '⛽ АВИА-ЗАПРАВКА');
+      },
+      military() {
+        R(cell.x, cell.y, CELL, CELL, '#4d5c46');
+        R(X(3), Y(3), 37 * T, 37 * T, '#6e7268');
+        // забор по периметру с воротами (сверху/снизу/слева/справа по трекам)
+        for (let i = 3; i < 40; i++) {
+          if (i < 16 || i > 18) { S(i, 3); S(i, 39); R(X(i), Y(3), T, 4, '#3a3d36'); R(X(i), Y(39) + 4, T, 4, '#3a3d36'); }
+          if (i < 16 || i > 18) { S(3, i); S(39, i); R(X(3), Y(i), 4, T, '#3a3d36'); R(X(39) + 4, Y(i), 4, T, '#3a3d36'); }
+        }
+        // дороги внутри базы
+        for (let i = 0; i < CT; i++) { for (let k = 16; k <= 18; k++) { R(X(i), Y(k), T, T, '#464a46'); R(X(k), Y(i), T, T, '#464a46'); } }
+        // бункеры
+        for (const [bx, by] of [[6, 6], [6, 26], [26, 6]]) {
+          SR(bx, by, 8, 6); R(X(bx) + 3, Y(by) + 4, 64, 48, '#1e201e'); R(X(bx), Y(by), 64, 48, '#555d4e');
+          R(X(bx) + 4, Y(by) + 4, 56, 40, '#666e5e'); R(X(bx) + 22, Y(by) + 38, 20, 10, '#2a2e28');
+          light(X(bx) + 32, Y(by) + 46, 22, '#ffd870');
+        }
+        // вертолётная площадка
+        const hx = X(31), hy = Y(30);
+        R(hx - 20, hy - 20, 40, 40, '#4a4e48'); disc(hx, hy, 18, '#ffd23f'); disc(hx, hy, 15, '#4a4e48');
+        R(hx - 6, hy - 8, 3, 16, '#ffd23f'); R(hx + 3, hy - 8, 3, 16, '#ffd23f'); R(hx - 6, hy - 2, 12, 3, '#ffd23f');
+        light(hx, hy, 30, '#ffe080');
+        // радарная вышка
+        SR(22, 23, 2, 2); disc(X(23), Y(24), 7, '#a8b0a0'); disc(X(23), Y(24), 3, '#ff4f6d'); light(X(23), Y(24), 20, '#ff6060');
+        // взрывоопасные бочки
+        for (const [bx, by] of [[15, 11], [15, 13], [24, 12], [14, 26], [25, 29]]) barrel(X(bx) + 4, Y(by) + 4, 'barrel');
+        extras.push({ x: X(21), y: Y(17), a: 0, cls: 'armor' }, { x: X(11), y: Y(17.5), a: Math.PI, cls: 'armor' }, { x: X(17.5), y: Y(24), a: Math.PI / 2, cls: 'cop' });
+        poi(X(10), Y(13) + 4, 'shop', '🔫 АРСЕНАЛ БАЗЫ');
+      },
+      race() {
+        R(cell.x, cell.y, CELL, CELL, '#4c9648');
+        for (let y = 0; y < CELL; y += 4) for (let x = 0; x < CELL; x += 4) if (hs(x + cell.x, y + cell.y) < 0.2) R(cell.x + x, cell.y + y, 2, 1, '#5aa854');
+        // въезды
+        for (let i = 0; i < CT; i++) { for (let k = 16; k <= 18; k++) { R(X(i), Y(k), T, T, '#3a3a4a'); R(X(k), Y(i), T, T, '#3a3a4a'); } }
+        // овальный гоночный трек
+        const cx = cell.x + CELL / 2, cy = cell.y + CELL / 2;
+        for (let ly = 3; ly < 40; ly++) for (let lx = 3; lx < 40; lx++) {
+          const dx = (lx - 21) / 16, dy = (ly - 21) / 15, d = Math.hypot(dx, dy);
+          if (d >= 0.56 && d <= 1.02) {
+            R(X(lx), Y(ly), T, T, '#2f3142'); SL(lx, ly, 0);
+            if (d > 0.94 || d < 0.63) R(X(lx), Y(ly), T, 2, (lx + ly) % 2 ? '#ff4f6d' : '#ffffff');
+          } else if (d < 0.56) {
+            SL(lx, ly, 1);
+          }
+        }
+        // старт-финишная линия
+        for (let j = 0; j < 7; j++) for (let i = 0; i < 2; i++) R(X(20) + i * 4, Y(6) + j * 4, 4, 4, (i + j) % 2 ? '#111' : '#fff');
+        // трибуны по краям
+        SR(13, 1, 16, 2); R(X(13), Y(1), 128, 16, '#c84b4b'); for (let i = 4; i < 124; i += 6) R(X(13) + i, Y(1) + 4, 3, 8, '#f4f4f4');
+        SR(13, 40, 16, 2); R(X(13), Y(40), 128, 16, '#4b7ac8'); for (let i = 4; i < 124; i += 6) R(X(13) + i, Y(40) + 4, 3, 8, '#f4f4f4');
+        light(cx, Y(8), 36, '#fff0b0'); light(cx, Y(35), 36, '#fff0b0'); light(X(8), cy, 32, '#fff0b0'); light(X(35), cy, 32, '#fff0b0');
+        // спорткары на старте
+        extras.push({ x: X(18), y: Y(8), a: 0, cls: 'sport' }, { x: X(18), y: Y(10), a: 0, cls: 'sport' }, { x: X(25), y: Y(34), a: Math.PI, cls: 'sport' });
+        poi(cx, cy, 'garage', '🔧 ПИТ-СТОП');
+        poi(X(21), Y(13), 'mission', '📞 УЛИЧНАЯ ГОНКА');
+      },
+      mall() {
+        R(cell.x, cell.y, CELL, CELL, '#b8b8c8');
+        for (let ly = 0; ly < CT; ly++) for (let lx = 0; lx < CT; lx++) {
+          if (isTrack(lx, ly)) R(X(lx), Y(ly), T, T, '#3a3a4a');
+          else if ((lx + ly) % 2 === 0) R(X(lx), Y(ly), T, T, '#c2c2d2');
+        }
+        // главный торговый центр
+        SR(5, 4, 10, 10); R(X(5) + 4, Y(4) + 5, 80, 80, '#20202e'); R(X(5), Y(4), 80, 80, '#e8e4f4');
+        R(X(5), Y(4), 80, 14, '#ff4f9a'); R(X(5) + 8, Y(4) + 20, 64, 44, '#8fd0ff'); R(X(5) + 28, Y(4) + 70, 24, 10, '#3a3a4a');
+        light(X(10), Y(14), 38, '#ffb0e0');
+        // второй корпус (оружейка / кафе)
+        SR(24, 4, 14, 9); R(X(24) + 4, Y(4) + 5, 112, 72, '#20202e'); R(X(24), Y(4), 112, 72, '#dfd8ec');
+        R(X(24), Y(4), 54, 12, '#ffd23f'); R(X(24) + 58, Y(4), 54, 12, '#5ad1c8');
+        light(X(28), Y(13), 28, '#ffe080'); light(X(35), Y(13), 28, '#90f0e8');
+        // парковка снизу
+        R(X(23), Y(22), 16 * T, 16 * T, '#383848');
+        for (let i = 0; i < 6; i++) R(X(24 + i * 2.5), Y(23), 1, 24, '#f2f2f2');
+        for (let i = 0; i < 6; i++) R(X(24 + i * 2.5), Y(32), 1, 24, '#f2f2f2');
+        // фонтан слева снизу
+        const fx = X(10), fy = Y(30); SR(9, 29, 3, 3); disc(fx, fy, 18, '#8a8aa2'); disc(fx, fy, 14, '#4a9be0'); disc(fx, fy, 6, '#90d8ff'); light(fx, fy, 28, '#90d8ff');
+        extras.push({ x: X(27), y: Y(25), a: Math.PI / 2, cls: 'sport' }, { x: X(33), y: Y(25), a: Math.PI / 2 }, { x: X(30), y: Y(34), a: -Math.PI / 2 });
+        poi(X(27), Y(14), 'shop', '🔫 ОРУЖЕЙКА ТЦ');
+        poi(X(35), Y(14), 'cafe', '🍔 ФУДКОРТ');
+        poi(X(10), Y(15), 'mission', '📞 ЗАДАНИЕ В ТЦ');
+      },
+      motel() {
+        R(cell.x, cell.y, CELL, CELL, '#c8b078');
+        for (let y = 0; y < CELL; y += 4) for (let x = 0; x < CELL; x += 4) if (hs(x + cell.x, y + cell.y) < 0.2) R(cell.x + x, cell.y + y, 2, 1, '#b89f68');
+        for (let i = 0; i < CT; i++) { for (let k = 16; k <= 18; k++) { R(X(i), Y(k), T, T, '#3a3a4a'); R(X(k), Y(i), T, T, '#3a3a4a'); } }
+        // площадка заправки
+        R(X(22), Y(5), 16 * T, 10 * T, '#585866');
+        // навес заправки (проезжаемый вокруг колонок)
+        R(X(25), Y(7), 80, 44, '#e8453a'); R(X(25) + 4, Y(7) + 4, 72, 36, '#f4f4f4'); R(X(25) + 8, Y(7) + 8, 64, 28, '#585866');
+        light(X(30), Y(9) + 4, 38, '#fff0b0');
+        // бензоколонки (взрывоопасные!)
+        for (const bx of [27, 30, 33]) barrel(X(bx) + 4, Y(9) + 4, 'pump');
+        // здание мотеля
+        SR(4, 22, 11, 5); R(X(4) + 3, Y(22) + 4, 88, 40, '#20202e'); R(X(4), Y(22), 88, 40, '#f2d8c0'); R(X(4), Y(22), 88, 10, '#ff6f91');
+        for (let i = 6; i < 82; i += 14) { R(X(4) + i, Y(22) + 26, 8, 14, '#5a3a22'); R(X(4) + i + 2, Y(22) + 14, 6, 6, '#ffe9a0'); }
+        light(X(9), Y(27), 30, '#ffb0c8');
+        // бассейн мотеля
+        SR(6, 30, 7, 5); R(X(6) - 2, Y(30) - 2, 60, 44, '#e8e8f0'); R(X(6), Y(30), 56, 40, '#40b8f0'); R(X(6) + 4, Y(30) + 4, 48, 8, '#7ad8ff');
+        // СТО / гараж рядом
+        SR(24, 24, 10, 7); R(X(24) + 3, Y(24) + 4, 80, 56, '#20202e'); R(X(24), Y(24), 80, 56, '#6e7688'); R(X(24), Y(24), 80, 12, '#3a8ad8');
+        R(X(24) + 20, Y(24) + 44, 40, 12, '#222430'); light(X(29), Y(31), 32, '#90d0ff');
+        extras.push({ x: X(24), y: Y(13), a: 0 }, { x: X(11), y: Y(17), a: Math.PI });
+        poi(X(29), Y(32) + 4, 'garage', '🔧 СТО PAY-N-SPRAY');
+        poi(X(30), Y(13) + 4, 'gas', '⛽ ЗАПРАВКА');
+        poi(X(10), Y(28), 'cafe', '🍔 ЗАКУСОЧНАЯ');
       }
     };
     function drawTown(c) {
@@ -270,6 +419,11 @@ const World = (() => {
         const x = c.x + k * 64, y = c.y + j * 64; R(x + 1, y + 1, 1, 3, '#8a8a98'); R(x + 1, y, 2, 1, '#ffe45c'); light(x + 12, y + 12, 24, '#ffe6a0');
         if ((k + j) % 2) { R(x + 22, y + 22, 1, 3, '#8a8a98'); R(x + 21, y + 21, 2, 1, '#ffe45c'); }
       }
+      // интерактивные точки в каждом городе на перекрёстках дорог (гарантированно проходимо)
+      poi(c.x + 76, c.y + 76, 'garage', '🔧 СТО ' + c.name.split(' ')[0]);
+      poi(c.x + 204, c.y + 76, 'shop', '🔫 ОРУЖЕЙКА');
+      poi(c.x + 76, c.y + 204, 'cafe', '🍔 КАФЕ');
+      poi(c.x + 204, c.y + 204, 'mission', '📞 МИССИЯ');
     }
     // ---- сборка ----
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
@@ -292,12 +446,12 @@ const World = (() => {
       }
       for (let x = 24; x < WPX; x += 72) { R(x, hy + 1, 1, 4, '#8a8a98'); R(x - 1, hy, 3, 1, '#ffe45c'); light(x, hy + 40, 30, '#ffe6a0'); }
     }
-    const mini = document.createElement('canvas'); mini.width = 84; mini.height = 42;
-    const mg = mini.getContext('2d'); mg.drawImage(canvas, 0, 0, 84, 42);
+    const mini = document.createElement('canvas'); mini.width = 84; mini.height = 56;
+    const mg = mini.getContext('2d'); mg.drawImage(canvas, 0, 0, 84, 56);
     const cellAt = (x, y) => { for (const c of cells) if (x >= c.x && y >= c.y && x < c.x + CELL && y < c.y + CELL) return c; return null; };
     const zoneOf = (x, y) => { if (HWYS.some(h => y >= h && y < h + HW)) return 'ТРАССА'; const c = cellAt(x, y); return c ? c.name : ''; };
     const start = cells.find(c => c.name === 'СЕРДЕЧНАЯ ГАВАНЬ');
-    return { canvas, solid, slow, cells, lights, extras, mini, WPX, HPX, WT, HT, HWYS, HWH: HW, CELL, cellAt, zoneOf, start: { x: start.x + 140, y: start.y + 140 } };
+    return { canvas, solid, slow, cells, lights, extras, pois, barrels, mini, WPX, HPX, WT, HT, HWYS, HWH: HW, CELL, cellAt, zoneOf, start: { x: start.x + 140, y: start.y + 140 } };
   }
   return { build, WPX, HPX, CELL, COLS, ROWS };
 })();

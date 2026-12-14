@@ -826,6 +826,9 @@ const actions = {
   cityStart: () => City.start(),
   cityRespawn: () => City.respawn(),
   cityCtl: b => City.ctl(b.dataset.v),
+  cityFs: () => City.toggleFs(),
+  cityBuy: b => City.buy(b.dataset.v),
+  cityCloseShop: () => City.closeShop(),
   arcOpt: b => Arcade.opt(b.dataset.k, b.dataset.v),
   arcWin: () => Arcade.win(),
   openSnake: () => { arcadeOpen = true; Snake.mount($('#page-games')); },
@@ -1040,7 +1043,7 @@ window.handleBack = () => {
   if (document.documentElement.classList.contains('locked')) return false;   // на экране кода «назад» закрывает приложение
   if (!$('#sheet').hidden) { closeSheet(); return true; }
   if (datesView) { actions.wishBack(); return true; }
-  if (arcadeOpen) { actions.closeArcade(); return true; }
+  if (arcadeOpen) { if (City.exitFs && City.exitFs()) return true; actions.closeArcade(); return true; }
   if (startOpen) { actions.closeStart(); return true; }
   if (gx.id) { actions.closeGx(); return true; }
   if (posesOpen) { actions.closePoses(); return true; }

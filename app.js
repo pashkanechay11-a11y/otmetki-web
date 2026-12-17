@@ -826,6 +826,7 @@ const actions = {
   cityStart: () => City.start(),
   cityRespawn: () => City.respawn(),
   cityCtl: b => City.ctl(b.dataset.v),
+  cityDrive: b => City.drive(b.dataset.v),
   cityFs: () => City.toggleFs(),
   cityBuy: b => City.buy(b.dataset.v),
   cityCloseShop: () => City.closeShop(),

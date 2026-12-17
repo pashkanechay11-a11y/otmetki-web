@@ -575,6 +575,7 @@ const Arcade = (() => {
     raf = requestAnimationFrame(loop);
   }
   function stop() {
+    if (window.Music) Music.stop();
     if (!mounted) return;
     cancelAnimationFrame(raf); raf = 0; mounted = false; release(); optsEl = null;
     document.removeEventListener('keydown', kd); document.removeEventListener('keyup', ku);
@@ -590,7 +591,7 @@ const Arcade = (() => {
       solidFor: (layId, seed, x, y) => { const sl = LAY, ss = SEED; LAY = LAYOUTS.find(l => l.id === layId) || LAYOUTS[0]; SEED = seed | 0; const r = solidAt(x, y); LAY = sl; SEED = ss; return r; },
       layouts: LAYOUTS
     },
-    start: () => { if (!mounted) return; if (players === 2 && state !== 'over') { turn = 0; scores = [0, 0]; } startRun(); beep(520, 0.07, 'square', 0.04, 780); },
+    start: () => { if (!mounted) return; if (players === 2 && state !== 'over') { turn = 0; scores = [0, 0]; } startRun(); if (window.Music) Music.play('drive', store.mute); beep(520, 0.07, 'square', 0.04, 780); },
     opt: (k, v) => {
       if (state === 'play') return;
       if (k === 'mode') store.mode = v === 'deliver' ? 'deliver' : v === 'road' ? 'road' : 'date';
@@ -602,9 +603,9 @@ const Arcade = (() => {
       persist(); mapCanvas = getMap(store.theme); renderPad(); titleScreen();
     },
     win: () => { try { Us.recordWin({ game: 'Love Drive' }); } catch (e) { /* нет раздела */ } },
-    restart: () => { turn = 0; scores = [0, 0]; startRun(); },
+    restart: () => { turn = 0; scores = [0, 0]; startRun(); if (window.Music) Music.play('drive', store.mute); },
     setPlayers: n => { players = n === 2 ? 2 : 1; turn = 0; scores = [0, 0]; titleScreen(); },
-    toggleMute: () => { store.mute = !store.mute; persist(); const b = document.getElementById('arcMute'); if (b) b.textContent = store.mute ? '🔇' : '🔊'; },
+    toggleMute: () => { store.mute = !store.mute; persist(); if (window.Music) Music.setMute(store.mute); const b = document.getElementById('arcMute'); if (b) b.textContent = store.mute ? '🔇' : '🔊'; },
     road: () => rd,
     debugSet: o => { if ('time' in o) time = o.time; if ('score' in o) score = o.score; },
     debug: () => ({ state, car, traffic, pickups, score, time, players, turn, scores, mounted })

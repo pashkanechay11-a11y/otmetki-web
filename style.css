@@ -299,7 +299,10 @@ body.city-fs{overflow:hidden;background:#070614}
 body.city-fs .bg,body.city-fs main>header,body.city-fs #tabs,body.city-fs #cityCtl,body.city-fs .city-help{display:none!important}
 body.city-fs main{padding:0!important;margin:0!important;max-width:none!important}
 body.city-fs #page-games{position:fixed;inset:0;z-index:80;background:#070614;padding:0!important;margin:0!important}
-body.city-fs .city-head{position:fixed;top:max(8px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));z-index:95;margin:0;gap:8px}
+body.city-fs .city-head{position:fixed;top:max(8px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));z-index:95;margin:0;gap:8px;transition:opacity .25s ease,transform .25s ease}
+body.city-fs.fs-hide .city-head{opacity:0;pointer-events:none;transform:translateY(-8px)}
+.fs-peek{display:none}
+body.city-fs.fs-hide .fs-peek{display:flex;align-items:center;justify-content:center;position:fixed;top:max(8px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));z-index:96;width:30px;height:24px;border-radius:12px;border:1px solid rgba(255,255,255,.18);background:rgba(15,12,36,.38);color:rgba(255,255,255,.65);font-size:14px;cursor:pointer;backdrop-filter:blur(4px)}
 body.city-fs .city-head h2,body.city-fs .city-head [data-act="closeArcade"]{display:none}
 body.city-fs .city-head .btn{background:rgba(15,12,36,.65);border:1px solid rgba(255,255,255,.22);backdrop-filter:blur(6px)}
 body.city-fs .city-stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#070614}

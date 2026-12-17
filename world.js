@@ -24,13 +24,14 @@ const World = (() => {
     const hs = K.hs;
     const canvas = document.createElement('canvas'); canvas.width = WPX; canvas.height = HPX;
     const g = canvas.getContext('2d');
-    const solid = new Uint8Array(WT * HT), slow = new Uint8Array(WT * HT);
+    const solid = new Uint8Array(WT * HT), slow = new Uint8Array(WT * HT), water = new Uint8Array(WT * HT);
     const lights = [], extras = [], cells = [], pois = [], barrels = [];
     let cell, rng, occ;
     const X = lx => cell.x + lx * T, Y = ly => cell.y + ly * T;
     const idx = (lx, ly) => (cell.ty0 + ly) * WT + cell.tx0 + lx;
     const ok = (lx, ly) => lx >= 0 && ly >= 0 && lx < CT && ly < CT;
     const S = (lx, ly, v) => { if (ok(lx, ly)) solid[idx(lx, ly)] = v === undefined ? 1 : v; };
+    const W_SET = (lx, ly, v) => { if (ok(lx, ly)) water[idx(lx, ly)] = v === undefined ? 1 : v; };
     const SL = (lx, ly, v) => { if (ok(lx, ly)) slow[idx(lx, ly)] = v === undefined ? 1 : v; };
     const SR = (lx, ly, w, h, v) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) S(lx + i, ly + j, v); };
     const R = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
@@ -123,9 +124,9 @@ const World = (() => {
       R(x, y + 1, w * T, 1, '#a08050'); R(x, y + h * T - 3, w * T, 1, '#a08050');
     }
     function sea(lx0, ly0, lx1, ly1, col, hi) {
-      for (let j = ly0; j <= ly1; j++) for (let i = lx0; i <= lx1; i++) { const x = X(i), y = Y(j); R(x, y, T, T, col); if (hs(i + cell.c * 7, j * 3 + cell.r) < 0.3) R(x + 1, y + 2, 5, 1, hi); S(i, j); }
+      for (let j = ly0; j <= ly1; j++) for (let i = lx0; i <= lx1; i++) { const x = X(i), y = Y(j); R(x, y, T, T, col); if (hs(i + cell.c * 7, j * 3 + cell.r) < 0.3) R(x + 1, y + 2, 5, 1, hi); S(i, j); W_SET(i, j); }
     }
-    function planks(lx, ly, w, h, col) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const x = X(lx + i), y = Y(ly + j); R(x, y, T, T, col || '#a07040'); R(x, y + 3, T, 1, '#80542c'); R(x + (j % 2 ? 2 : 6), y, 1, T, '#80542c'); S(lx + i, ly + j, 0); SL(lx + i, ly + j, 0); } }
+    function planks(lx, ly, w, h, col) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const x = X(lx + i), y = Y(ly + j); R(x, y, T, T, col || '#a07040'); R(x, y + 3, T, 1, '#80542c'); R(x + (j % 2 ? 2 : 6), y, 1, T, '#80542c'); S(lx + i, ly + j, 0); SL(lx + i, ly + j, 0); W_SET(lx + i, ly + j, 0); } }
     function boat(lx, ly, col) { const x = X(lx), y = Y(ly); SR(lx, ly, 3, 2); R(x + 1, y + 3, 22, 9, '#00000030'); R(x, y + 2, 22, 9, col); R(x + 1, y + 2, 20, 3, '#f2f2f2'); R(x + 4, y + 5, 8, 4, '#4a2f1a'); R(x + 18, y + 4, 4, 1, '#ffffff'); }
     function jet(x, y, col) {
       R(x + 2, y + 10, 32, 8, '#00000030');
@@ -219,7 +220,7 @@ const World = (() => {
           if (h < 0.035) { S(lx, ly); tree('palm', x, y, 0); } else { const d = hs(lx * 11, ly * 7); if (d < 0.05) { R(x + 2, y + 5, 4, 2, '#e8826a'); R(x + 3, y + 4, 2, 1, '#fff'); } else if (d < 0.08) { R(x + 1, y + 6, 6, 1, '#fff8e0'); } }
         }
         for (let ly = 0; ly < 29; ly++) for (let lx = 0; lx < CT; lx++) if (!isTrack(lx, ly)) SL(lx, ly);
-        extras.push({ x: X(25), y: Y(17.5), a: 0, cls: 'sport' });
+        extras.push({ x: X(25), y: Y(17.5), a: 0, cls: 'sport' }, { x: X(14), y: Y(34), a: 0, cls: 'boat' });
       },
       port() {
         R(cell.x, cell.y, CELL, CELL, '#8d8d9c');
@@ -238,8 +239,9 @@ const World = (() => {
         for (let i = 4; i < 40; i += 7) light(X(i), Y(15.5), 18, '#ffe8b0');
         // бочки в порту
         for (const [bx, by] of [[21, 21], [23, 21], [12, 23], [30, 20]]) barrel(X(bx) + 4, Y(by) + 4, 'barrel');
-        extras.push({ x: X(25), y: Y(17.5), a: 0 });
+        extras.push({ x: X(25), y: Y(17.5), a: 0 }, { x: X(9), y: Y(34), a: 0, cls: 'boat' });
         poi(X(17) + 4, Y(25), 'mission', '📞 ЗАКАЗ В ПОРТУ');
+        poi(X(28), Y(25), 'rampage', '💀 БЕЗУМИЕ В ПОРТУ');
       },
       park() {
         R(cell.x, cell.y, CELL, CELL, '#5db55a');
@@ -299,7 +301,7 @@ const World = (() => {
         SR(30, 14, 5, 3); jet(X(30), Y(14), '#ffe45c');
         // бочки с авиатопливом
         for (const [bx, by] of [[27, 11], [27, 13], [39, 15]]) barrel(X(bx) + 4, Y(by) + 4, 'barrel');
-        extras.push({ x: X(17) + 4, y: Y(14), a: Math.PI / 2, cls: 'sport' }, { x: X(24), y: Y(17), a: 0, cls: 'sport' });
+        extras.push({ x: X(17) + 4, y: Y(14), a: Math.PI / 2, cls: 'sport' }, { x: X(24), y: Y(17), a: 0, cls: 'sport' }, { x: X(20), y: Y(27), a: 0, cls: 'heli' });
         poi(X(12), Y(11) + 4, 'mission', '📞 РЕЙС ИЗ АЭРОПОРТА');
         poi(X(34), Y(12) + 4, 'gas', '⛽ АВИА-ЗАПРАВКА');
       },
@@ -328,8 +330,9 @@ const World = (() => {
         SR(22, 23, 2, 2); disc(X(23), Y(24), 7, '#a8b0a0'); disc(X(23), Y(24), 3, '#ff4f6d'); light(X(23), Y(24), 20, '#ff6060');
         // взрывоопасные бочки
         for (const [bx, by] of [[15, 11], [15, 13], [24, 12], [14, 26], [25, 29]]) barrel(X(bx) + 4, Y(by) + 4, 'barrel');
-        extras.push({ x: X(21), y: Y(17), a: 0, cls: 'armor' }, { x: X(11), y: Y(17.5), a: Math.PI, cls: 'armor' }, { x: X(17.5), y: Y(24), a: Math.PI / 2, cls: 'cop' });
+        extras.push({ x: X(21), y: Y(17), a: 0, cls: 'tank' }, { x: X(11), y: Y(17.5), a: Math.PI, cls: 'armor' }, { x: X(17.5), y: Y(24), a: Math.PI / 2, cls: 'cop' }, { x: X(31), y: Y(30), a: 0, cls: 'heli' });
         poi(X(10), Y(13) + 4, 'shop', '🔫 АРСЕНАЛ БАЗЫ');
+        poi(X(26), Y(17) + 4, 'rampage', '💀 БЕЗУМИЕ НА БАЗЕ');
       },
       race() {
         R(cell.x, cell.y, CELL, CELL, '#4c9648');
@@ -357,6 +360,7 @@ const World = (() => {
         extras.push({ x: X(18), y: Y(8), a: 0, cls: 'sport' }, { x: X(18), y: Y(10), a: 0, cls: 'sport' }, { x: X(25), y: Y(34), a: Math.PI, cls: 'sport' });
         poi(cx, cy, 'garage', '🔧 ПИТ-СТОП');
         poi(X(21), Y(13), 'mission', '📞 УЛИЧНАЯ ГОНКА');
+        poi(X(21), Y(29), 'rampage', '💀 БЕЗУМИЕ НА ТРЕКЕ');
       },
       mall() {
         R(cell.x, cell.y, CELL, CELL, '#b8b8c8');
@@ -382,6 +386,7 @@ const World = (() => {
         poi(X(27), Y(14), 'shop', '🔫 ОРУЖЕЙКА ТЦ');
         poi(X(35), Y(14), 'cafe', '🍔 ФУДКОРТ');
         poi(X(10), Y(15), 'mission', '📞 ЗАДАНИЕ В ТЦ');
+        poi(X(18), Y(14), 'bank', '💰 БАНК ТЦ');
       },
       motel() {
         R(cell.x, cell.y, CELL, CELL, '#c8b078');
@@ -424,6 +429,9 @@ const World = (() => {
       poi(c.x + 204, c.y + 76, 'shop', '🔫 ОРУЖЕЙКА');
       poi(c.x + 76, c.y + 204, 'cafe', '🍔 КАФЕ');
       poi(c.x + 204, c.y + 204, 'mission', '📞 МИССИЯ');
+      poi(c.x + 140, c.y + 76, 'house', '🏠 ДОМ · ' + c.name.split(' ')[0]);
+      if (c.seed % 2 === 0) poi(c.x + 140, c.y + 204, 'bank', '💰 БАНК · ' + c.name.split(' ')[0]);
+      else poi(c.x + 140, c.y + 204, 'rampage', '💀 БЕЗУМИЕ');
     }
     // ---- сборка ----
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
@@ -451,7 +459,7 @@ const World = (() => {
     const cellAt = (x, y) => { for (const c of cells) if (x >= c.x && y >= c.y && x < c.x + CELL && y < c.y + CELL) return c; return null; };
     const zoneOf = (x, y) => { if (HWYS.some(h => y >= h && y < h + HW)) return 'ТРАССА'; const c = cellAt(x, y); return c ? c.name : ''; };
     const start = cells.find(c => c.name === 'СЕРДЕЧНАЯ ГАВАНЬ');
-    return { canvas, solid, slow, cells, lights, extras, pois, barrels, mini, WPX, HPX, WT, HT, HWYS, HWH: HW, CELL, cellAt, zoneOf, start: { x: start.x + 140, y: start.y + 140 } };
+    return { canvas, solid, slow, water, cells, lights, extras, pois, barrels, mini, WPX, HPX, WT, HT, HWYS, HWH: HW, CELL, cellAt, zoneOf, start: { x: start.x + 140, y: start.y + 140 } };
   }
   return { build, WPX, HPX, CELL, COLS, ROWS };
 })();

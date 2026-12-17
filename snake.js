@@ -143,17 +143,18 @@ const Snake = (() => {
     raf = requestAnimationFrame(loop);
   }
   function stop() {
+    if (window.Music) Music.stop();
     if (!mounted) return; cancelAnimationFrame(raf); raf = 0; mounted = false; optsEl = null;
     document.removeEventListener('keydown', onKey); window.removeEventListener('pointerup', onUp);
   }
   return {
     mount, stop,
-    start: () => { if (!mounted) return; if (players === 2 && state !== 'over') { turn = 0; scores = [0, 0]; } startRun(); beep(520, 0.07, 'square', 0.04, 780); },
-    restart: () => { turn = 0; scores = [0, 0]; startRun(); },
+    start: () => { if (!mounted) return; if (players === 2 && state !== 'over') { turn = 0; scores = [0, 0]; } startRun(); if (window.Music) Music.play('snake', store.mute); beep(520, 0.07, 'square', 0.04, 780); },
+    restart: () => { turn = 0; scores = [0, 0]; startRun(); if (window.Music) Music.play('snake', store.mute); },
     setPlayers: n => { players = n === 2 ? 2 : 1; turn = 0; scores = [0, 0]; titleScreen(); },
     ctl: v => { store.ctl = ['swipe', 'tap', 'btn'].includes(v) ? v : 'swipe'; persist(); renderOpts(); },
     opt: v => { if (state === 'play') return; store.walls = v !== '0'; persist(); titleScreen(); },
-    toggleMute: () => { store.mute = !store.mute; persist(); const b = document.getElementById('snkMute'); if (b) b.textContent = store.mute ? '🔇' : '🔊'; },
+    toggleMute: () => { store.mute = !store.mute; persist(); if (window.Music) Music.setMute(store.mute); const b = document.getElementById('snkMute'); if (b) b.textContent = store.mute ? '🔇' : '🔊'; },
     win: () => { try { Us.recordWin({ game: 'Змейка' }); } catch (e) { /* нет раздела */ } },
     debug: () => ({ state, snake, food, score, players, turn, scores, speed }),
     debugSet: o => { if (o.food) food = o.food; if (o.snake) snake = o.snake; if ('speed' in o) speed = o.speed; }

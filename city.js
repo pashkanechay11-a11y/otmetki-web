@@ -8,16 +8,18 @@ const City = (() => {
   let cv, ctx, over, raf = 0, last = 0, acc = 0, mounted = false, tick = 0, state = 'title', fs = false, mapOpen = false;
   let fsHideT = 0;
   let W_, me, veh, traffic, cars, cops, ems, peds, animals, bullets, items, barrels, fx, booms, wrecks, pops, stats, shake, spawnT, banner, zone, clock;
-  let wanted = 0, wantedT = 0, copCd = 0, money = 100, mission = null, rampage = null, nitro = 100, waypoint = null;
+  let wanted = 0, wantedT = 0, starCd = 0, hintHeat = false, copCd = 0, money = 100, mission = null, rampage = null, nitro = 100, waypoint = null;
   let houses = [], homePos = null, tune = { turbo: 0, armor: 0, nitro: 0 }, incomeT = 0, bankCd = {};
   let weather = 'clear', weatherT = 1800, lightning = 0;
   const keys = { left: false, right: false, up: false, down: false, fire: false, boost: false, ax: 0, ay: 0 };
   let act = false, swap = false;
-  let pref = { ctl: 'stick', drive: 'easy', view: 'third' };
+  let pref = { ctl: 'stick', drive: 'easy', view: 'third', res: 2 };
+  let RES = 1, hurtFx = 0, slowN = 0, frameMs = 0;
   let view = 'third', look = null;
   try { Object.assign(pref, JSON.parse(localStorage.getItem('nm-city')) || {}); } catch (e) { /* пусто */ }
   if (!['top', 'third', 'first'].includes(pref.view)) pref.view = 'third';
   view = pref.view;
+  const resOf = () => (view !== 'top' && pref.res === 2) ? 2 : 1;
 
   const PED = ['.hhh.', '.sss.', 'ccccc', 'scccs', '.ccc.', '.ppp.'];
   const LEG = [['.p.p.'], ['..pp.']];
@@ -47,7 +49,10 @@ const City = (() => {
     rpg: ['ooyyoooo', 'oooooooo', '..oo....'],
     ammo: ['yyyyy', 'yoooy', 'yoooy', 'yyyyy'],
     armor: ['.bbbb.', 'bbbbbb', 'bbbbbb', '.bbbb.', '..bb..'],
-    cash: ['cccccc', 'cggggc', 'cccccc']
+    cash: ['cccccc', 'cggggc', 'cccccc'],
+    badge: ['.yyyy.', 'yoooby', 'yobboy', '.yooy.', '..yy..'],
+    nitro: ['.bb.', 'bbbb', 'bggb', 'bggb', 'bbbb'],
+    medkit: ['wwwwww', 'wwrrww', 'wrrrrw', 'wwrrww', 'wwwwww']
   };
   const VEH_CLS = {
     normal: { max: 1.55, hp: 4 },
@@ -179,7 +184,7 @@ const City = (() => {
     }
     veh = null; traffic = []; cars = []; cops = []; ems = []; peds = []; animals = []; bullets = []; items = []; fx = []; booms = []; wrecks = []; pops = [];
     barrels = W_.barrels.map(b => ({ x: b.x, y: b.y, kind: b.kind, hp: 1 }));
-    shake = 0; spawnT = 0; banner = null; zone = ''; wanted = 0; wantedT = 0; copCd = 0; mission = null; rampage = null; nitro = maxNitro(); waypoint = null; mapOpen = false; bankCd = {};
+    shake = 0; spawnT = 0; banner = null; zone = ''; wanted = 0; wantedT = 0; starCd = 0; eventT = 2400; copCd = 0; mission = null; rampage = null; nitro = maxNitro(); waypoint = null; mapOpen = false; bankCd = {};
     weather = 'clear'; weatherT = 1800; lightning = 0;
     cars.push(makeCar(me.x + 14, me.y, 0, 'sport', K().PALS[K().store.car] || K().PALS[0]));
     W_.cells.forEach((c, i) => {
@@ -201,6 +206,9 @@ const City = (() => {
     for (let i = 0; i < 12; i++) addItem('heart');
     for (let i = 0; i < 10; i++) addItem('armor');
     for (let i = 0; i < 16; i++) addItem('cash');
+    for (let i = 0; i < 6; i++) addItem('badge');
+    for (let i = 0; i < 8; i++) addItem('nitro');
+    for (let i = 0; i < 8; i++) addItem('medkit');
     keys.left = keys.right = keys.up = keys.down = keys.fire = keys.boost = false; keys.ax = keys.ay = 0; act = false; swap = false;
   }
 
@@ -232,9 +240,14 @@ const City = (() => {
   // ---- розыск и полиция ----
   function addHeat(n) {
     const prev = Math.floor(wanted);
-    wanted = Math.min(5, wanted + n);
-    wantedT = 720 + Math.floor(wanted) * 240;
+    // чем выше розыск, тем медленнее он растёт; новая звезда не чаще раза в ~12 секунд
+    let nw = wanted + n * (1 - 0.15 * prev);
+    if (Math.floor(nw) > prev && starCd > 0) nw = Math.min(nw, prev + 0.95);
+    wanted = Math.min(5, nw);
+    wantedT = 600 + Math.floor(wanted) * 180;
     if (Math.floor(wanted) > prev) {
+      starCd = 720;
+      if (!hintHeat) { hintHeat = true; banner = { s: 'СБРОС ★: ВЗЯТКА ✋ У КОПА · СТО · ДОМ · ЖЕТОН', t: 220 }; }
       pops.push({ x: me.x, y: me.y - 12, t: 50, s: '★ РОЗЫСК ' + Math.floor(wanted) });
       K().beep(660, 0.08, 'square', 0.05, 880);
     }
@@ -250,6 +263,7 @@ const City = (() => {
     const lvl = Math.floor(wanted);
     if (lvl <= 0) { cops.length = 0; return; }
     if (copCd > 0) copCd--;
+    if (starCd > 0) starCd--;
     const maxCops = Math.min(4, lvl + 1);
     if (cops.length < maxCops && copCd <= 0) { spawnCop(); copCd = Math.max(90, 240 - lvl * 30); }
     let seen = false;
@@ -286,14 +300,15 @@ const City = (() => {
       }
     }
     if (!seen) {
-      if (--wantedT <= 0) { wanted = Math.max(0, wanted - 1); wantedT = 480; if (wanted === 0) pops.push({ x: me.x, y: me.y - 12, t: 50, s: 'РОЗЫСК СНЯТ' }); }
+      if (cops.every(c => Math.hypot(c.x - me.x, c.y - me.y) > 230)) wantedT--; // спрятались — розыск спадает вдвое быстрее
+      if (--wantedT <= 0) { wanted = Math.max(0, wanted - 1); wantedT = 360; if (wanted === 0) pops.push({ x: me.x, y: me.y - 12, t: 50, s: 'РОЗЫСК СНЯТ' }); }
     } else wantedT = Math.min(wantedT + 2, 1200);
   }
 
   // ---- миссии и режим «Безумие» ----
-  function startMission() {
+  function startMission(force) {
     if (mission) { pops.push({ x: me.x, y: me.y - 10, t: 40, s: 'УЖЕ ЕСТЬ МИССИЯ' }); return; }
-    const kind = pick(['deliver', 'race', 'steal', 'boom']);
+    const kind = force || pick(['deliver', 'race', 'steal', 'boom', 'taxi', 'convoy', 'hunt', 'bounty', 'getaway']);
     if (kind === 'deliver') {
       const dst = pick(W_.pois.filter(p => Math.hypot(p.x - me.x, p.y - me.y) > 420)) || W_.pois[0];
       mission = { kind, title: '📦 ДОСТАВКА', tx: dst.x, ty: dst.y, t: 55 * 60, reward: 150 };
@@ -304,6 +319,31 @@ const City = (() => {
         pts.push({ x: p.x, y: p.y }); cx = p.x; cy = p.y;
       }
       mission = { kind, title: '🏎️ ГОНКА (1/4)', pts, idx: 0, tx: pts[0].x, ty: pts[0].y, t: 90 * 60, reward: 220 };
+    } else if (kind === 'taxi') {
+      const far = W_.pois.filter(p => Math.hypot(p.x - me.x, p.y - me.y) > 220 && Math.hypot(p.x - me.x, p.y - me.y) < 760), a = pick(far) || W_.pois[0];
+      const b = pick(W_.pois.filter(p => Math.hypot(p.x - a.x, p.y - a.y) > 420)) || W_.pois[1];
+      mission = { kind, title: '🚕 ТАКСИ: ПАССАЖИР', tx: a.x, ty: a.y, dst: b, phase: 0, t: 85 * 60, reward: 210 };
+    } else if (kind === 'convoy') {
+      const cells = W_.cells.map((q, i) => i).filter(i => Math.hypot(W_.cells[i].x + 172 - me.x, W_.cells[i].y + 172 - me.y) > 300);
+      let car = null; for (let n = 0; n < 8 && !car; n++) car = newTownCar(pick(cells));
+      if (!car) { mission = { kind: 'deliver', title: '📦 ДОСТАВКА', tx: W_.pois[0].x, ty: W_.pois[0].y, t: 55 * 60, reward: 150 }; }
+      else { car.hp = 9; car.col = palArmor; car.cls = 'armor'; car.target = true; traffic.push(car); mission = { kind, car, title: '💰 ИНКАССАТОР', tx: car.x, ty: car.y, t: 90 * 60, reward: 380 }; }
+    } else if (kind === 'hunt') {
+      const cells = W_.cells.map((q, i) => i).filter(i => W_.cells[i].ani && W_.cells[i].ani.length && Math.hypot(W_.cells[i].x + 172 - me.x, W_.cells[i].y + 172 - me.y) > 280);
+      const ci = pick(cells) || 0, tg = [];
+      for (let n = 0; n < 3; n++) { const a = newAnimal(ci); if (a) { a.hunt = true; animals.push(a); tg.push(a); } }
+      if (!tg.length) { mission = { kind: 'deliver', title: '📦 ДОСТАВКА', tx: W_.pois[0].x, ty: W_.pois[0].y, t: 55 * 60, reward: 150 }; }
+      else mission = { kind, targets: tg, title: '🐺 ОХОТА (0/' + tg.length + ')', tx: tg[0].x, ty: tg[0].y, t: 85 * 60, reward: 260 };
+    } else if (kind === 'bounty') {
+      const ci = pick(W_.cells.map((q, i) => i).filter(i => Math.hypot(W_.cells[i].x + 172 - me.x, W_.cells[i].y + 172 - me.y) > 260)) || 0;
+      const s = spot(W_.cells[ci], 0);
+      const pd = makePed(s ? s.x : W_.cells[ci].x + 100, s ? s.y : W_.cells[ci].y + 100, ci, false);
+      pd.pal = { h: '#111111', s: '#f2c9a0', c: '#ffd23f', p: '#111111' }; pd.bounty = true; peds.push(pd);
+      mission = { kind, ped: pd, title: '🎯 ЗА ГОЛОВУ', tx: pd.x, ty: pd.y, t: 80 * 60, reward: 320 };
+    } else if (kind === 'getaway') {
+      const dst = pick(W_.pois.filter(p => p.type === 'garage' || p.type === 'house' || p.type === 'cafe').filter(p => Math.hypot(p.x - me.x, p.y - me.y) > 360)) || W_.pois[0];
+      wanted = Math.max(wanted, 3); wantedT = 1600; copCd = 0;
+      mission = { kind, title: '🚨 ПОБЕГ ОТ ПОЛИЦИИ', tx: dst.x, ty: dst.y, t: 70 * 60, reward: 400 };
     } else if (kind === 'steal') {
       const dst = W_.pois.find(p => p.type === 'garage' && Math.hypot(p.x - me.x, p.y - me.y) > 380) || W_.pois[0];
       mission = { kind, title: '🚗 УГОН НА ЗАКАЗ', tx: dst.x, ty: dst.y, t: 65 * 60, reward: 180 };
@@ -317,6 +357,30 @@ const City = (() => {
     }
     banner = { s: mission.title, t: 150 };
     K().beep(580, 0.09, 'square', 0.05, 880);
+  }
+  let eventT = 2400;
+  function stepEvents() {
+    if (--eventT > 0 || mission || rampage || wanted >= 3) return;
+    eventT = 3200 + Math.floor(Math.random() * 2400);
+    const ev = pick(['gang', 'drop', 'cash', 'storm']);
+    if (ev === 'gang') {
+      let n = 0;
+      for (let t = 0; t < 12 && n < 3; t++) {
+        const a = rnd(0, 6.28), d = rnd(80, 120), x = me.x + Math.cos(a) * d, y = me.y + Math.sin(a) * d;
+        if (blockedR(x, y, 3)) continue;
+        const g = makePed(x, y, -1, false); g.gang = true; g.sp = 0.5; g.cd = 50; g.pal = { h: '#161616', s: '#e0b890', c: '#b02a2a', p: '#222222' }; peds.push(g); n++;
+      }
+      if (n) { banner = { s: '⚔ БАНДА НА УЛИЦЕ! +$60 ЗА КАЖДОГО', t: 170 }; K().beep(300, 0.14, 'sawtooth', 0.06, 160); }
+    } else if (ev === 'drop') {
+      const s = spot({ x: Math.max(0, me.x - 280), y: Math.max(0, me.y - 280), w: 560, h: 560 }, 140, me) || anySpot(140, me);
+      ['rpg', 'armor', 'medkit', 'nitro'].forEach(k => addItem(k, { x: s.x + rnd(-8, 8), y: s.y + rnd(-8, 8) }));
+      waypoint = { x: s.x, y: s.y }; banner = { s: '📦 ВОЗДУШНЫЙ СБРОС! GPS ПОСТАВЛЕН', t: 170 }; K().beep(660, 0.1, 'square', 0.05, 990);
+    } else if (ev === 'cash') {
+      for (let i = 0; i < 7; i++) { const a = rnd(0, 6.28), d = rnd(40, 130), x = me.x + Math.cos(a) * d, y = me.y + Math.sin(a) * d; if (!blockedR(x, y, 3)) addItem('cash', { x, y }); }
+      banner = { s: '💸 ИНКАССАТОР РОНЯЕТ ДЕНЬГИ РЯДОМ!', t: 150 };
+    } else {
+      weather = 'rain'; weatherT = 2000; lightning = 8; banner = { s: '⛈ ГРОЗА НАД ГОРОДОМ', t: 150 };
+    }
   }
   function startRampage() {
     if (rampage) return;
@@ -348,6 +412,26 @@ const City = (() => {
       K().beep(160, 0.25, 'sawtooth', 0.05, 90);
       mission = null; return;
     }
+    if (mission.kind === 'convoy') {
+      const car = mission.car;
+      if (car.hp <= 0) { for (let i = 0; i < 5; i++) addItem('cash', { x: car.x + rnd(-10, 10), y: car.y + rnd(-10, 10) }); completeMission(); return; }
+      if (!traffic.includes(car)) { banner = { s: 'ИНКАССАТОР СКРЫЛСЯ', t: 120 }; mission = null; return; }
+      mission.tx = car.x; mission.ty = car.y; return;
+    }
+    if (mission.kind === 'hunt') {
+      const alive = mission.targets.filter(a => a.st !== 'down' && a.hp > 0 && animals.includes(a));
+      mission.title = '🐺 ОХОТА (' + (mission.targets.length - alive.length) + '/' + mission.targets.length + ')';
+      if (!alive.length) { completeMission(); return; }
+      mission.tx = alive[0].x; mission.ty = alive[0].y; return;
+    }
+    if (mission.kind === 'bounty') {
+      const pd = mission.ped;
+      if (pd.st === 'down') { completeMission(); return; }
+      if (!peds.includes(pd)) { banner = { s: 'ЦЕЛЬ УШЛА', t: 120 }; mission = null; return; }
+      mission.tx = pd.x; mission.ty = pd.y;
+      if (Math.hypot(me.x - pd.x, me.y - pd.y) < 100) pd.flee = 90;
+      return;
+    }
     if (mission.kind === 'boom') {
       const alive = mission.targets.filter(b => b.hp > 0);
       mission.title = '💥 ЗАЧИСТКА (' + (2 - alive.length) + '/2)';
@@ -359,6 +443,11 @@ const City = (() => {
       if (mission.kind === 'steal' && !veh) {
         if (tick % 45 === 0) pops.push({ x: me.x, y: me.y - 10, t: 35, s: 'НУЖНА МАШИНА!' });
         return;
+      }
+      if (mission.kind === 'taxi') {
+        if (!veh) { if (tick % 45 === 0) pops.push({ x: me.x, y: me.y - 10, t: 35, s: 'НУЖНА МАШИНА!' }); return; }
+        if (mission.phase === 0) { mission.phase = 1; mission.tx = mission.dst.x; mission.ty = mission.dst.y; mission.title = '🚕 ТАКСИ: ОТВЕЗИ'; mission.t += 600; pops.push({ x: me.x, y: me.y - 10, t: 40, s: 'ПАССАЖИР В МАШИНЕ' }); K().beep(780, 0.07, 'square', 0.04, 1100); return; }
+        completeMission(); return;
       }
       if (mission.kind === 'race') {
         mission.idx++;
@@ -405,7 +494,7 @@ const City = (() => {
     if (p.type === 'house') {
       if (houses.includes(p.label)) {
         me.hp = 5; homePos = { x: p.x, y: p.y };
-        pops.push({ x: me.x, y: me.y - 10, t: 45, s: '🏠 ДОМ · +ЗДОРОВЬЕ' });
+        if (wanted > 0) clearWanted('🏠 ПЕРЕЖДАЛИ В ДОМЕ · РОЗЫСК СНЯТ'); else pops.push({ x: me.x, y: me.y - 10, t: 45, s: '🏠 ДОМ · +ЗДОРОВЬЕ' });
         K().beep(660, 0.08, 'square', 0.04, 990);
       } else {
         if (money < 250) { pops.push({ x: me.x, y: me.y - 10, t: 45, s: 'КУПИТЬ ДОМ: $250' }); return; }
@@ -433,7 +522,7 @@ const City = (() => {
     const row = (id, name, price, dis) => `<button class="arcbtn shopbtn" data-act="cityBuy" data-v="${id}" ${dis || money < price ? 'disabled' : ''}>${name}${price ? ' · $' + price : ''}</button>`;
     over.innerHTML = `<div class="cityshop"><h3>🔧 СТО И ТЮНИНГ</h3><p class="best">Баланс: $${money}</p><div class="shopgrid">
       ${row('repair', '🔧 Ремонт+★0', 50, !veh)}
-      ${row('paint', '🎨 Покраска', 20, !veh)}
+      ${row('paint', '🎨 Покраска −★', 20, !veh)}
       ${row('turbo', '⚡ Турбо ' + tune.turbo + '/2', 120, tune.turbo >= 2)}
       ${row('varmor', '🛡 Кузов ' + tune.armor + '/2', 150, tune.armor >= 2)}
       ${row('vnitro', '🔥 Нитро ' + tune.nitro + '/2', 100, tune.nitro >= 2)}
@@ -450,7 +539,7 @@ const City = (() => {
     const prices = { pistol: 40, shotgun: 90, smg: 120, rpg: 200, armor: 60, ammo: 30, repair: 50, paint: 20, turbo: 120, varmor: 150, vnitro: 100 };
     const pr = prices[id]; if (!pr || money < pr) return;
     if (id === 'repair' && veh) { money -= pr; veh.hp = veh.maxHp; wanted = 0; cops.length = 0; nitro = maxNitro(); puff(veh.x, veh.y, 14, ['#fff', '#8dff7a'], 1.3, 20); saveProgress(); openGarage(); return; }
-    if (id === 'paint' && veh) { money -= pr; veh.pal = pick(palSports.concat(K().TRAFFIC)); saveProgress(); openGarage(); return; }
+    if (id === 'paint' && veh) { money -= pr; veh.pal = pick(palSports.concat(K().TRAFFIC)); if (wanted >= 1) { wanted = Math.max(0, Math.floor(wanted) - 1); cops.length = 0; pops.push({ x: me.x, y: me.y - 12, t: 50, s: '🎨 −★ ПЕРЕКРАСИЛИ' }); } saveProgress(); openGarage(); return; }
     if (id === 'turbo' && tune.turbo < 2) { money -= pr; tune.turbo++; saveProgress(); openGarage(); return; }
     if (id === 'varmor' && tune.armor < 2) { money -= pr; tune.armor++; if (veh) { veh.maxHp += 3; veh.hp = veh.maxHp; } saveProgress(); openGarage(); return; }
     if (id === 'vnitro' && tune.nitro < 2) { money -= pr; tune.nitro++; nitro = maxNitro(); saveProgress(); openGarage(); return; }
@@ -474,7 +563,8 @@ const City = (() => {
     if (p.st === 'down') return;
     p.st = 'down'; p.dn = 90; stats.ko++;
     pops.push({ x: p.x, y: p.y - 6, t: 36, s: p.cop ? '+$35' : 'НОК' });
-    if (p.cop) { money += 35; addHeat(1); } else { addHeat(0.5); if (Math.random() < 0.7) addItem('cash', { x: p.x, y: p.y }); if (Math.random() < 0.3) summonEms('amb', p.x, p.y); }
+    if (p.gang) { money += 60; pops.push({ x: p.x, y: p.y - 14, t: 36, s: '+$60' }); }
+    else if (p.cop) { money += 35; addHeat(0.6); } else { addHeat(0.12); if (Math.random() < 0.7) addItem('cash', { x: p.x, y: p.y }); if (Math.random() < 0.3) summonEms('amb', p.x, p.y); }
     K().beep(byCar ? 150 : 260, 0.1, 'square', 0.04, 90); scare(p.x, p.y, 60, 160);
   }
   function hurtAnimal(a, dmg, byCar) {
@@ -501,7 +591,7 @@ const City = (() => {
   }
   function hurt(n) {
     if (me.inv > 0) return;
-    me.inv = 65; shake = Math.max(shake, 6); K().beep(160, 0.15, 'sawtooth', 0.05, 70);
+    me.inv = 65; hurtFx = 40; shake = Math.max(shake, 6); K().beep(160, 0.15, 'sawtooth', 0.05, 70);
     if (me.arm > 0) { const abs = Math.min(me.arm, n); me.arm -= abs; n -= abs; }
     if (n > 0) me.hp -= n;
     if (me.hp <= 0) die();
@@ -515,10 +605,10 @@ const City = (() => {
   function respawn() { me.x = homePos.x; me.y = homePos.y; me.hp = 5; me.arm = 1; me.inv = 90; veh = null; state = 'play'; over.hidden = true; }
   function onBoomCount() { stats.boom++; if (rampage) rampage.done++; }
   function sweepCars() {
-    for (let i = traffic.length - 1; i >= 0; i--) if (traffic[i].hp <= 0) { const c = traffic.splice(i, 1)[0]; onBoomCount(); money += 30; addHeat(1); pops.push({ x: c.x, y: c.y - 8, t: 40, s: 'БУМ +$30' }); explode(c.x, c.y); }
-    for (let i = cars.length - 1; i >= 0; i--) if (cars[i].hp <= 0) { const c = cars.splice(i, 1)[0]; onBoomCount(); money += 30; addHeat(1); pops.push({ x: c.x, y: c.y - 8, t: 40, s: 'БУМ +$30' }); explode(c.x, c.y); }
-    for (let i = cops.length - 1; i >= 0; i--) if (cops[i].hp <= 0) { const c = cops.splice(i, 1)[0]; onBoomCount(); money += 60; addHeat(1); pops.push({ x: c.x, y: c.y - 8, t: 40, s: 'КОП +$60' }); explode(c.x, c.y); }
-    for (let i = barrels.length - 1; i >= 0; i--) if (barrels[i].hp <= 0) { const b = barrels.splice(i, 1)[0]; onBoomCount(); addHeat(0.5); pops.push({ x: b.x, y: b.y - 8, t: 36, s: 'БАБАХ!' }); explode(b.x, b.y); }
+    for (let i = traffic.length - 1; i >= 0; i--) if (traffic[i].hp <= 0) { const c = traffic.splice(i, 1)[0]; onBoomCount(); money += 30; addHeat(0.4); pops.push({ x: c.x, y: c.y - 8, t: 40, s: 'БУМ +$30' }); explode(c.x, c.y); }
+    for (let i = cars.length - 1; i >= 0; i--) if (cars[i].hp <= 0) { const c = cars.splice(i, 1)[0]; onBoomCount(); money += 30; addHeat(0.4); pops.push({ x: c.x, y: c.y - 8, t: 40, s: 'БУМ +$30' }); explode(c.x, c.y); }
+    for (let i = cops.length - 1; i >= 0; i--) if (cops[i].hp <= 0) { const c = cops.splice(i, 1)[0]; onBoomCount(); money += 60; addHeat(0.6); pops.push({ x: c.x, y: c.y - 8, t: 40, s: 'КОП +$60' }); explode(c.x, c.y); }
+    for (let i = barrels.length - 1; i >= 0; i--) if (barrels[i].hp <= 0) { const b = barrels.splice(i, 1)[0]; onBoomCount(); addHeat(0.08); pops.push({ x: b.x, y: b.y - 8, t: 36, s: 'БАБАХ!' }); explode(b.x, b.y); }
     if (veh && veh.hp <= 0) { const v = veh; veh = null; me.x = v.x; me.y = v.y; onBoomCount(); explode(v.x, v.y); hurt(2); }
   }
 
@@ -681,7 +771,19 @@ const City = (() => {
       for (const a of animals) if (a.st !== 'down' && Math.hypot(a.x - v.x, a.y - v.y) < AN[a.k].r + 3) { hurtAnimal(a, AN[a.k].aggr ? 2 : 3, true); if (AN[a.k].aggr && !isTank) v.hp -= 0.4; }
     }
   }
+  const bribeCost = () => 150 * Math.max(1, Math.floor(wanted));
+  function nearCopPed() { return !veh && wanted >= 1 ? peds.find(p => p.cop && p.st !== 'down' && Math.hypot(p.x - me.x, p.y - me.y) < 24) : null; }
+  function clearWanted(msg) {
+    wanted = 0; wantedT = 0; cops.length = 0; peds.forEach(p => { if (p.cop) p.st = 'gone'; }); peds = peds.filter(p => p.st !== 'gone');
+    pops.push({ x: me.x, y: me.y - 12, t: 55, s: msg }); K().beep(700, 0.09, 'square', 0.05, 1100);
+  }
   function enterExit() {
+    if (nearCopPed()) {
+      const c = bribeCost();
+      if (money >= c) { money -= c; saveProgress(); clearWanted('🤝 ВЗЯТКА −$' + c + ' · РОЗЫСК СНЯТ'); }
+      else pops.push({ x: me.x, y: me.y - 10, t: 40, s: 'ВЗЯТКА: НУЖНО $' + c });
+      return;
+    }
     const p = nearPoi();
     if (p && (!veh || veh.cls !== 'heli')) { interactPoi(p); return; }
     if (veh) {
@@ -716,13 +818,13 @@ const City = (() => {
     } else if (from === 'cops') {
       const c = cops.splice(best, 1)[0];
       veh = makeCar(c.x, c.y, c.a, c.cls, c.pal); veh.hp = c.hp;
-      addHeat(1); pops.push({ x: c.x, y: c.y - 8, t: 45, s: 'УГНАЛ КОПА!' });
+      addHeat(0.8); pops.push({ x: c.x, y: c.y - 8, t: 45, s: 'УГНАЛ КОПА!' });
     } else {
       const c = traffic.splice(best, 1)[0];
       veh = makeCar(c.x, c.y, c.d * Math.PI / 2, c.cls || 'normal', c.col); veh.v = 0.4; veh.hp = c.hp;
       const px = c.x + Math.cos(veh.a + 1.57) * 8, py = c.y + Math.sin(veh.a + 1.57) * 8;
       if (!blockedR(px, py, 2)) { const p = makePed(px, py, -1, false); p.flee = 240; peds.push(p); }
-      addHeat(1); pops.push({ x: c.x, y: c.y - 8, t: 40, s: 'УГНАЛИ!' });
+      addHeat(0.3); pops.push({ x: c.x, y: c.y - 8, t: 40, s: 'УГНАЛИ!' });
     }
     me.x = veh.x; me.y = veh.y; K().beep(520, 0.06, 'square', 0.04, 780);
     if (window.Music && !rampage) { const st = Music.playRadio(K().store.mute); pops.push({ x: me.x, y: me.y - 14, t: 55, s: st }); }
@@ -735,8 +837,9 @@ const City = (() => {
       const p = peds[i];
       if (p.st === 'down') { if (--p.dn <= 0) peds.splice(i, 1); continue; }
       if (!near(p)) continue;
-      if (p.cop) {
-        if (wanted < 1) { peds.splice(i, 1); continue; }
+      if (p.cop || p.gang) {
+        if (p.cop && wanted < 1) { peds.splice(i, 1); continue; }
+        if (p.gang && Math.hypot(me.x - p.x, me.y - p.y) > 520) { peds.splice(i, 1); continue; }
         const dx = me.x - p.x, dy = me.y - p.y, d = Math.hypot(dx, dy);
         if (d > 28) {
           const a = Math.atan2(dy, dx), nx = p.x + Math.cos(a) * p.sp, ny = p.y + Math.sin(a) * p.sp;
@@ -802,7 +905,7 @@ const City = (() => {
     clock = (clock + 1 / 900) % 24;
     if (fs && fsHideT > 0 && --fsHideT === 0) document.body.classList.add('fs-hide');
     if (state !== 'play' || mapOpen) { stepFx(); return; }
-    if (me.cd > 0) me.cd--; if (me.inv > 0) me.inv--;
+    if (me.cd > 0) me.cd--; if (me.inv > 0) me.inv--; if (hurtFx > 0) hurtFx--;
     if (act) { act = false; enterExit(); }
     if (swap) { swap = false; cycleWeapon(); }
     if (state !== 'play') return;
@@ -826,11 +929,14 @@ const City = (() => {
     }
     for (const c of cars) { if (Math.abs(c.v) > 0.02) { const nx = c.x + Math.cos(c.a) * c.v, ny = c.y + Math.sin(c.a) * c.v; if (!blockedR(nx, ny, 3)) { c.x = nx; c.y = ny; } c.v *= 0.9; } else c.v = 0; }
     for (const c of traffic) { if (!near(c)) continue; if (c.hw) stepHwCar(c); else stepTownCar(c); if (!veh && me.inv <= 0 && Math.hypot(c.x - me.x, c.y - me.y) < 7) { hurt(1); c.stun = 40; } }
-    stepCops(); stepEms(); stepPeds(); stepAnimals(); stepBullets(); stepMission(); stepRampage();
+    stepCops(); stepEms(); stepPeds(); stepAnimals(); stepBullets(); stepMission(); stepRampage(); stepEvents();
     for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i];
       if (Math.hypot(it.x - me.x, it.y - me.y) < 9) {
-        if (it.kind === 'heart') { if (me.hp >= 5) continue; me.hp = Math.min(5, me.hp + 1); pops.push({ x: it.x, y: it.y - 6, t: 30, s: '+♥' }); }
+        if (it.kind === 'badge') { if (wanted < 1) continue; clearWanted('🎖 ЖЕТОН АМНИСТИИ · РОЗЫСК СНЯТ'); }
+        else if (it.kind === 'nitro') { nitro = maxNitro(); pops.push({ x: it.x, y: it.y - 6, t: 30, s: '+НИТРО' }); }
+        else if (it.kind === 'medkit') { if (me.hp >= 5 && me.arm >= 5) continue; me.hp = 5; me.arm = Math.max(me.arm, 3); pops.push({ x: it.x, y: it.y - 6, t: 30, s: '+АПТЕЧКА' }); }
+        else if (it.kind === 'heart') { if (me.hp >= 5) continue; me.hp = Math.min(5, me.hp + 1); pops.push({ x: it.x, y: it.y - 6, t: 30, s: '+♥' }); }
         else if (it.kind === 'armor') { if (me.arm >= 5) continue; me.arm = Math.min(5, me.arm + 2); pops.push({ x: it.x, y: it.y - 6, t: 30, s: '+🛡' }); }
         else if (it.kind === 'cash') { const g = 25 + Math.floor(Math.random() * 25); money += g; pops.push({ x: it.x, y: it.y - 6, t: 30, s: '+$' + g }); }
         else if (it.kind === 'ammo') { if (!me.wpn) continue; me.invW[me.wpn] += Math.ceil(GUNS[me.wpn].ammo * 0.6); pops.push({ x: it.x, y: it.y - 6, t: 30, s: '+ПАТРОНЫ' }); }
@@ -956,7 +1062,7 @@ const City = (() => {
   }
   function scene3() {
     const rgb = todColor(clock), dark = 1 - (rgb[0] + rgb[1] + rgb[2]) / 765;
-    return { me, veh, mode: view, tick, W_, dark, cars, traffic, cops, ems, wrecks, peds, animals, items, barrels, bullets, fx, booms, houses, mission, waypoint,
+    return { me, veh, mode: view, tick, W_, dark, clock, weather, boost: !!(veh && keys.boost && nitro > 1), hurt: hurtFx, cars, traffic, cops, ems, wrecks, peds, animals, items, barrels, bullets, fx, booms, houses, mission, waypoint,
       firing: keys.fire, steer: (keys.right ? 1 : 0) - (keys.left ? 1 : 0) + keys.ax, pal: { burnt },
       D: { PED, LEG, LYING, AN, HEART: K().HEART, ITEM_ICO, POI_COL, POI_SYM } };
   }
@@ -1038,7 +1144,7 @@ const City = (() => {
     const sx = shake > 0 ? Math.round((Math.random() - 0.5) * shake) : 0, sy = shake > 0 ? Math.round((Math.random() - 0.5) * shake) : 0;
     const vis = (x, y) => !v3 && x - camX > -26 && x - camX < W + 26 && y - camY > -26 && y - camY < H + 26;
     ctx.save(); ctx.translate(sx, sy);
-    if (v3) City3D.render(ctx, W, H, scn); else {
+    if (v3) { ctx.setTransform(1, 0, 0, 1, Math.round(sx * RES), Math.round(sy * RES)); City3D.render(ctx, W * RES, H * RES, scn); } else {
     ctx.drawImage(W_.canvas, camX, camY, W, H, 0, 0, W, H);
 
     // точки взаимодействия
@@ -1090,11 +1196,12 @@ const City = (() => {
     ctx.restore();
 
     // день/ночь и погода
-    const rgb = todColor(clock), dark = 1 - (rgb[0] + rgb[1] + rgb[2]) / 765;
+    const rgb = todColor(clock).slice(), dark = 1 - (rgb[0] + rgb[1] + rgb[2]) / 765;
+    if (v3) for (let i = 0; i < 3; i++) rgb[i] = Math.min(255, Math.round(rgb[i] * 0.72 + 70));
     if (dark > 0.01) {
       ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = 'rgb(' + rgb.join(',') + ')'; ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = 'source-over';
       const a = clamp((dark - 0.12) / 0.45, 0, 1);
-      if (v3) City3D.lightPass(ctx, scn, a);
+      if (v3) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); City3D.lightPass(ctx, scn, a); ctx.restore(); }
       else if (a > 0.02) {
         ctx.globalCompositeOperation = 'lighter';
         for (const L of W_.lights) if (vis(L.x, L.y)) glow(Math.round(L.x - camX), Math.round(L.y - camY), L.r, L.c, 0.5 * a);
@@ -1128,7 +1235,7 @@ const City = (() => {
     ctx.font = 'bold 8px monospace'; ctx.textBaseline = 'top';
     for (const p of pops) {
       ctx.fillStyle = '#ffe45c';
-      if (v3) { const q = City3D.project(p.x, p.y, 13 + (40 - p.t) / 4); if (q) ctx.fillText(p.s, Math.round(q.x - p.s.length * 2.5), Math.round(q.y)); }
+      if (v3) { const q = City3D.project(p.x, p.y, 13 + (40 - p.t) / 4); if (q) ctx.fillText(p.s, Math.round(q.x / RES - p.s.length * 2.5), Math.round(q.y / RES)); }
       else ctx.fillText(p.s, Math.round(p.x - camX) - 6, Math.round(p.y - camY - (40 - p.t) / 3));
     }
     ctx.fillStyle = 'rgba(10,8,30,.82)'; ctx.fillRect(0, 0, W, 12);
@@ -1176,6 +1283,9 @@ const City = (() => {
       const txt = '✋ ' + np.label;
       ctx.fillStyle = 'rgba(10,8,30,.86)'; ctx.fillRect(2, H - 14, txt.length * 5 + 10, 11);
       ctx.fillStyle = '#ffd23f'; ctx.fillText(txt, 5, H - 12);
+    } else if (nearCopPed()) {
+      const txt = '✋ ВЗЯТКА $' + bribeCost();
+      ctx.fillStyle = 'rgba(10,8,30,.86)'; ctx.fillRect(2, H - 14, txt.length * 5 + 10, 11); ctx.fillStyle = '#ffd23f'; ctx.fillText(txt, 5, H - 12);
     } else if (!veh) {
       const nearCar = cars.concat(traffic, cops).some(c => Math.hypot(c.x - me.x, c.y - me.y) < 20);
       if (nearCar) { ctx.fillStyle = 'rgba(10,8,30,.82)'; ctx.fillRect(2, H - 14, 92, 11); ctx.fillStyle = '#fff'; ctx.fillText('✋ СЕСТЬ В МАШИНУ', 5, H - 12); }
@@ -1186,7 +1296,12 @@ const City = (() => {
     if (document.hidden) { last = ts; return; }
     acc += Math.min(100, ts - (last || ts)); last = ts;
     for (let n = 0; acc >= 16.67 && n < 6; n++) { stepAll(); acc -= 16.67; }
-    draw();
+    const t0 = performance.now(); draw();
+    // авто-экономия: если 3D в 2× тормозит, переключаемся на обычное разрешение
+    if (RES === 2) {
+      frameMs = frameMs * 0.95 + (performance.now() - t0) * 0.05;
+      if (frameMs > 24 && ++slowN > 90) { pref.res = 1; try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ } resizeCv(); renderOpts(); banner = { s: 'РЕЖИМ ЭКОНОМИИ (1×)', t: 150 }; }
+    } else slowN = 0;
   }
 
   // ---- тап по холсту: мини-карта, большая карта, показ кнопок в полноэкранном режиме ----
@@ -1229,7 +1344,7 @@ const City = (() => {
     document.body.classList.toggle('city-fs', fs);
     document.body.classList.remove('fs-hide');
     fsHideT = fs ? 180 : 0;
-    if (cv) { cv.width = vw(); cv.height = vh(); ctx.imageSmoothingEnabled = false; }
+    resizeCv();
     const btn = document.getElementById('cityFsBtn');
     if (btn) btn.textContent = fs ? '✕' : '⛶';
     if (window.Android && typeof Android.setFullscreen === 'function') {
@@ -1278,6 +1393,12 @@ const City = (() => {
   };
   const kd = onKey(true), ku = onKey(false);
   function release() { Object.keys(keys).forEach(k => keys[k] = typeof keys[k] === 'number' ? 0 : false); document.querySelectorAll('.citypad [data-hold], .citypad .stick').forEach(b => b.classList.remove('hold')); }
+  function resizeCv() {
+    if (!cv) return;
+    RES = resOf();
+    cv.width = vw() * RES; cv.height = vh() * RES;
+    ctx.setTransform(RES, 0, 0, RES, 0, 0); ctx.imageSmoothingEnabled = false;
+  }
   function renderPad() {
     const box = document.getElementById('cityPad'); if (!box) return;
     release();
@@ -1299,6 +1420,7 @@ const City = (() => {
     try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ }
     if (view !== 'top' && !(me.a === me.a)) me.a = 0;
     if (window.City3D) City3D.reset();
+    resizeCv();
     document.querySelectorAll('#cityPad [data-view]').forEach(b => { b.textContent = VIEW_ICO[view]; });
     renderOpts();
     pops.push({ x: me.x, y: me.y - 12, t: 40, s: view === 'top' ? '🗺 ВИД СВЕРХУ' : view === 'third' ? '🎥 ОТ 3 ЛИЦА' : '👁 ОТ 1 ЛИЦА' });
@@ -1306,7 +1428,7 @@ const City = (() => {
   const cycleView = () => setView(view === 'third' ? 'first' : view === 'first' ? 'top' : 'third');
   function renderOpts() {
     const o = document.getElementById('cityCtl');
-    if (o) o.innerHTML = `<p class="muted">Вид</p><div class="chips"><button class="btn ${view === 'third' ? 'primary' : ''}" data-act="cityView" data-v="third">🎥 От 3 лица</button><button class="btn ${view === 'first' ? 'primary' : ''}" data-act="cityView" data-v="first">👁 От 1 лица</button><button class="btn ${view === 'top' ? 'primary' : ''}" data-act="cityView" data-v="top">🗺 Сверху</button></div><p class="muted">Управление</p><div class="chips"><button class="btn ${pref.ctl !== 'dpad' ? 'primary' : ''}" data-act="cityCtl" data-v="stick">🕹 Джойстик</button><button class="btn ${pref.ctl === 'dpad' ? 'primary' : ''}" data-act="cityCtl" data-v="dpad">⬛ Кнопки</button><button class="btn ${pref.drive !== 'classic' ? 'primary' : ''}" data-act="cityDrive" data-v="easy">🚗 Авто: как пешком</button><button class="btn ${pref.drive === 'classic' ? 'primary' : ''}" data-act="cityDrive" data-v="classic">🎡 Авто: руль</button><button class="btn" data-act="cityFs">⛶ Горизонтальный экран</button></div>`;
+    if (o) o.innerHTML = `<p class="muted">Вид</p><div class="chips"><button class="btn ${view === 'third' ? 'primary' : ''}" data-act="cityView" data-v="third">🎥 От 3 лица</button><button class="btn ${view === 'first' ? 'primary' : ''}" data-act="cityView" data-v="first">👁 От 1 лица</button><button class="btn ${view === 'top' ? 'primary' : ''}" data-act="cityView" data-v="top">🗺 Сверху</button></div><p class="muted">Графика 3D</p><div class="chips"><button class="btn ${pref.res === 2 ? 'primary' : ''}" data-act="cityRes" data-v="2">✨ Чёткая 2×</button><button class="btn ${pref.res !== 2 ? 'primary' : ''}" data-act="cityRes" data-v="1">⚡ Обычная</button></div><p class="muted">Управление</p><div class="chips"><button class="btn ${pref.ctl !== 'dpad' ? 'primary' : ''}" data-act="cityCtl" data-v="stick">🕹 Джойстик</button><button class="btn ${pref.ctl === 'dpad' ? 'primary' : ''}" data-act="cityCtl" data-v="dpad">⬛ Кнопки</button><button class="btn ${pref.drive !== 'classic' ? 'primary' : ''}" data-act="cityDrive" data-v="easy">🚗 Авто: как пешком</button><button class="btn ${pref.drive === 'classic' ? 'primary' : ''}" data-act="cityDrive" data-v="classic">🎡 Авто: руль</button><button class="btn" data-act="cityFs">⛶ Горизонтальный экран</button></div>`;
   }
   function titleScreen() {
     state = 'title';
@@ -1325,7 +1447,7 @@ const City = (() => {
       </div>
       <div class="arcopts" id="cityCtl"></div>
       <p class="muted city-help" style="margin:12px 4px">Вид переключается кнопкой 🎥 (или V): от 3 лица, от 1 лица или сверху. В 3D: джойстик вверх/вниз — вперёд/назад, влево/вправо — поворот (можно также водить пальцем по экрану, чтобы осмотреться). Нажми на мини-карту (или M) для большой карты с GPS. 📻 радио · 🔁 оружие · ⚡ нитро · 🔫 огонь · ✋ действие/угон. В полном экране кнопки вверху сами скрываются (тап по «⋯» вернёт их).</p>`;
-    cv = el.querySelector('#cityc'); ctx = cv.getContext('2d'); ctx.imageSmoothingEnabled = false; over = el.querySelector('#cityOver');
+    cv = el.querySelector('#cityc'); ctx = cv.getContext('2d'); resizeCv(); over = el.querySelector('#cityOver');
     cv.style.touchAction = 'none';
     cv.addEventListener('pointerdown', onCanvasTap);
     cv.addEventListener('pointermove', onLookMove);
@@ -1353,9 +1475,10 @@ const City = (() => {
     isFs: () => fs,
     exitFs: () => { if (mapOpen) { mapOpen = false; return true; } if (fs) { setFs(false); return true; } return false; },
     view: v => setView(v),
+    res: v => { pref.res = v === '1' || v === 1 ? 1 : 2; slowN = 0; frameMs = 0; try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ } resizeCv(); renderOpts(); },
     ctl: v => { pref.ctl = v === 'dpad' ? 'dpad' : 'stick'; try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ } renderPad(); },
     drive: v => { pref.drive = v === 'classic' ? 'classic' : 'easy'; try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ } renderPad(); },
     debug: () => ({ view, state, me, veh, traffic, cars, cops, ems, peds, animals, bullets, items, barrels, stats, wrecks, clock, wanted, money, mission, rampage, weather, houses, tune, world: W_, solidAt, slowAt, waterAt }),
-    debugSet: o => { Object.assign(me, o.me || {}); if (o.view) setView(o.view); if (o.veh !== undefined) veh = o.veh; if ('clock' in o) clock = o.clock; if ('money' in o) money = o.money; if ('wanted' in o) wanted = o.wanted; }
+    debugSet: o => { Object.assign(me, o.me || {}); if (o.mission) { mission = null; startMission(o.mission); } if (o.event) { eventT = 1; mission = null; rampage = null; wanted = Math.min(wanted, 2); } if (o.heat) addHeat(o.heat); if (o.view) setView(o.view); if (o.veh !== undefined) veh = o.veh; if ('clock' in o) clock = o.clock; if ('money' in o) money = o.money; if ('wanted' in o) wanted = o.wanted; }
   };
 })();

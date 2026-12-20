@@ -13,8 +13,11 @@ const City = (() => {
   let weather = 'clear', weatherT = 1800, lightning = 0;
   const keys = { left: false, right: false, up: false, down: false, fire: false, boost: false, ax: 0, ay: 0 };
   let act = false, swap = false;
-  let pref = { ctl: 'stick', drive: 'easy' };
+  let pref = { ctl: 'stick', drive: 'easy', view: 'third' };
+  let view = 'third', look = null;
   try { Object.assign(pref, JSON.parse(localStorage.getItem('nm-city')) || {}); } catch (e) { /* пусто */ }
+  if (!['top', 'third', 'first'].includes(pref.view)) pref.view = 'third';
+  view = pref.view;
 
   const PED = ['.hhh.', '.sss.', 'ccccc', 'scccs', '.ccc.', '.ppp.'];
   const LEG = [['.p.p.'], ['..pp.']];
@@ -251,7 +254,8 @@ const City = (() => {
     if (cops.length < maxCops && copCd <= 0) { spawnCop(); copCd = Math.max(90, 240 - lvl * 30); }
     let seen = false;
     for (let i = cops.length - 1; i >= 0; i--) {
-      const c = cops[i], dx = me.x - c.x, dy = me.y - c.y, d = Math.hypot(dx, dy);
+      const c = cops[i]; if (!c) continue; // игрока могли убить и очистить полицию прямо в цикле
+      const dx = me.x - c.x, dy = me.y - c.y, d = Math.hypot(dx, dy);
       if (d > 420) { cops.splice(i, 1); continue; }
       if (d < 150) seen = true;
       const ta = Math.atan2(dy, dx);
@@ -587,7 +591,20 @@ const City = (() => {
   }
 
   // ---- движение (удобное аркадное управление машиной «как пешком» + опция «классика») ----
+  function moveFoot3() {
+    // 3D: стик вверх/вниз — вперёд/назад, влево/вправо — поворот головы
+    const turn = clamp((keys.right ? 1 : 0) - (keys.left ? 1 : 0) + keys.ax, -1, 1), fwd = clamp((keys.up ? 1 : 0) - (keys.down ? 1 : 0) - keys.ay, -1, 1);
+    if (Math.abs(turn) > 0.08) me.a += Math.sign(turn) * (0.016 + 0.034 * Math.abs(turn));
+    while (me.a > Math.PI) me.a -= 6.283; while (me.a < -Math.PI) me.a += 6.283;
+    if (Math.abs(fwd) < 0.12) { me.ph = 0; return; }
+    const sprint = keys.boost && fwd > 0 ? 1.32 : 1, sp = 0.8 * sprint * Math.abs(fwd) * (fwd < 0 ? 0.6 : 1), sg = Math.sign(fwd);
+    const nx = me.x + Math.cos(me.a) * sp * sg, ny = me.y + Math.sin(me.a) * sp * sg;
+    if (!blockedR(nx, me.y, 2.5)) me.x = nx;
+    if (!blockedR(me.x, ny, 2.5)) me.y = ny;
+    me.ph += 0.2 * sprint;
+  }
   function moveFoot() {
+    if (view !== 'top') { moveFoot3(); return; }
     const dx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0) + keys.ax, dy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0) + keys.ay, l = Math.hypot(dx, dy);
     if (l < 0.12) { me.ph = 0; return; }
     const sprint = keys.boost ? 1.32 : 1;
@@ -612,7 +629,7 @@ const City = (() => {
     } else if (nitro < maxNitro()) nitro = Math.min(maxNitro(), nitro + 0.14);
 
     const max = cls.max * turboK * sl * (boosting ? 1.42 : 1);
-    if (pref.drive !== 'classic' || isHeli) {
+    if (view === 'top' && (pref.drive !== 'classic' || isHeli)) {
       // интуитивное управление: куда ведёшь джойстик/стрелки, туда машина плавно поворачивает и едет!
       if (l > 0.14) {
         const ta = Math.atan2(dy, dx);
@@ -644,7 +661,7 @@ const City = (() => {
       if (!blockedR(v.x, ny, 3)) v.y = ny; else hit = true;
     }
     if (hit) { if (Math.abs(v.v) > 0.85) { K().beep(110, 0.08, 'sawtooth', 0.04); shake = Math.max(shake, 4); if (Math.abs(v.v) > 1.2 && !isTank) v.hp -= 0.35; } v.v *= 0.55; }
-    me.x = v.x; me.y = v.y;
+    me.x = v.x; me.y = v.y; me.a = v.a;
     if (isHeli || isBoat) return;
     for (const br of barrels) if (br.hp > 0 && Math.hypot(br.x - v.x, br.y - v.y) < 8 && Math.abs(v.v) > 0.4) br.hp = 0;
     for (const c of traffic) if (Math.hypot(c.x - v.x, c.y - v.y) < 8) {
@@ -937,6 +954,22 @@ const City = (() => {
     const px = -Math.sin(a), py = Math.cos(a);
     ctx.beginPath(); ctx.moveTo(x + px * 2, y + py * 2); ctx.lineTo(x - px * 2, y - py * 2); ctx.lineTo(x + Math.cos(a) * len - px * w, y + Math.sin(a) * len - py * w); ctx.lineTo(x + Math.cos(a) * len + px * w, y + Math.sin(a) * len + py * w); ctx.fill(); ctx.globalAlpha = 1;
   }
+  function scene3() {
+    const rgb = todColor(clock), dark = 1 - (rgb[0] + rgb[1] + rgb[2]) / 765;
+    return { me, veh, mode: view, tick, W_, dark, cars, traffic, cops, ems, wrecks, peds, animals, items, barrels, bullets, fx, booms, houses, mission, waypoint,
+      firing: keys.fire, steer: (keys.right ? 1 : 0) - (keys.left ? 1 : 0) + keys.ax, pal: { burnt },
+      D: { PED, LEG, LYING, AN, HEART: K().HEART, ITEM_ICO, POI_COL, POI_SYM } };
+  }
+  function edgeArrow(tx, ty, col, W, H) {
+    const c = City3D.cam, dx = tx - c.x, dy = ty - c.y, dist = Math.hypot(dx, dy);
+    if (dist <= 30) return;
+    let rel = Math.atan2(dy, dx) - c.a; while (rel > Math.PI) rel -= 6.283; while (rel < -Math.PI) rel += 6.283;
+    if (Math.abs(rel) < 0.55) return;
+    const right = rel > 0, x = right ? W - 12 : 2, y = Math.round(H * 0.42);
+    ctx.fillStyle = 'rgba(10,8,30,.75)'; ctx.fillRect(x - 1, y - 1, 11, 13);
+    ctx.fillStyle = col; ctx.font = 'bold 8px monospace'; ctx.fillText(right ? '▶' : '◀', x + 1, y);
+    ctx.font = 'bold 5px monospace'; ctx.fillText(Math.round(dist / 5) + 'м', x - (dist > 500 ? 2 : 0), y + 8); ctx.font = 'bold 8px monospace';
+  }
   function drawArrowTo(tx, ty, col, W, H) {
     const dx = tx - me.x, dy = ty - me.y;
     if (Math.hypot(dx, dy) <= 40) return;
@@ -1000,10 +1033,12 @@ const City = (() => {
   function draw() {
     const W = vw(), H = vh();
     if (mapOpen) { drawBigMap(W, H); return; }
-    const camX = Math.round(clamp(me.x - W / 2, 0, W_.WPX - W)), camY = Math.round(clamp(me.y - (H - 12) / 2 - 6, 0, W_.HPX - H));
+    const v3 = view !== 'top', scn = v3 ? scene3() : null;
+    const camX = v3 ? 0 : Math.round(clamp(me.x - W / 2, 0, W_.WPX - W)), camY = v3 ? 0 : Math.round(clamp(me.y - (H - 12) / 2 - 6, 0, W_.HPX - H));
     const sx = shake > 0 ? Math.round((Math.random() - 0.5) * shake) : 0, sy = shake > 0 ? Math.round((Math.random() - 0.5) * shake) : 0;
-    const vis = (x, y) => x - camX > -26 && x - camX < W + 26 && y - camY > -26 && y - camY < H + 26;
+    const vis = (x, y) => !v3 && x - camX > -26 && x - camX < W + 26 && y - camY > -26 && y - camY < H + 26;
     ctx.save(); ctx.translate(sx, sy);
+    if (v3) City3D.render(ctx, W, H, scn); else {
     ctx.drawImage(W_.canvas, camX, camY, W, H, 0, 0, W, H);
 
     // точки взаимодействия
@@ -1051,6 +1086,7 @@ const City = (() => {
       K().disc(ctx, Math.round(b.x - camX), Math.round(b.y - camY), r, col);
       if (b.t < 16) K().disc(ctx, Math.round(b.x - camX), Math.round(b.y - camY), Math.max(1, r - 4), '#ff4f2a');
     }
+    }
     ctx.restore();
 
     // день/ночь и погода
@@ -1058,7 +1094,8 @@ const City = (() => {
     if (dark > 0.01) {
       ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = 'rgb(' + rgb.join(',') + ')'; ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = 'source-over';
       const a = clamp((dark - 0.12) / 0.45, 0, 1);
-      if (a > 0.02) {
+      if (v3) City3D.lightPass(ctx, scn, a);
+      else if (a > 0.02) {
         ctx.globalCompositeOperation = 'lighter';
         for (const L of W_.lights) if (vis(L.x, L.y)) glow(Math.round(L.x - camX), Math.round(L.y - camY), L.r, L.c, 0.5 * a);
         for (const c of traffic) if (vis(c.x, c.y)) cone(c.x - camX, c.y - camY, c.d * Math.PI / 2, 26, 9, 0.35 * a);
@@ -1084,12 +1121,16 @@ const City = (() => {
     }
 
     // стрелки навигации (миссия и GPS-маркер)
-    if (mission) drawArrowTo(mission.tx, mission.ty, '#ffd23f', W, H);
-    if (waypoint) drawArrowTo(waypoint.x, waypoint.y, '#00e5ff', W, H);
+    if (v3) { if (mission) edgeArrow(mission.tx, mission.ty, '#ffd23f', W, H); if (waypoint) edgeArrow(waypoint.x, waypoint.y, '#00e5ff', W, H); }
+    else { if (mission) drawArrowTo(mission.tx, mission.ty, '#ffd23f', W, H); if (waypoint) drawArrowTo(waypoint.x, waypoint.y, '#00e5ff', W, H); }
 
     // HUD
     ctx.font = 'bold 8px monospace'; ctx.textBaseline = 'top';
-    for (const p of pops) { ctx.fillStyle = '#ffe45c'; ctx.fillText(p.s, Math.round(p.x - camX) - 6, Math.round(p.y - camY - (40 - p.t) / 3)); }
+    for (const p of pops) {
+      ctx.fillStyle = '#ffe45c';
+      if (v3) { const q = City3D.project(p.x, p.y, 13 + (40 - p.t) / 4); if (q) ctx.fillText(p.s, Math.round(q.x - p.s.length * 2.5), Math.round(q.y)); }
+      else ctx.fillText(p.s, Math.round(p.x - camX) - 6, Math.round(p.y - camY - (40 - p.t) / 3));
+    }
     ctx.fillStyle = 'rgba(10,8,30,.82)'; ctx.fillRect(0, 0, W, 12);
     for (let i = 0; i < 5; i++) flat(K().HEART, { x: i < me.hp ? '#ff4f6d' : '#4a3a55' }, 2 + i * 7, 2);
     if (me.arm > 0) { ctx.fillStyle = '#4fc3ff'; ctx.fillRect(2, 9, me.arm * 7, 2); }
@@ -1125,6 +1166,7 @@ const City = (() => {
     for (const c of cops) { ctx.fillStyle = (tick >> 2) % 2 ? '#ff3355' : '#3399ff'; ctx.fillRect(Math.round(mx + c.x / W_.WPX * mw), Math.round(my + c.y / W_.HPX * mh), 2, 2); }
     if (waypoint) { ctx.fillStyle = '#00e5ff'; ctx.fillRect(Math.round(mx + waypoint.x / W_.WPX * mw) - 1, Math.round(my + waypoint.y / W_.HPX * mh) - 1, 2, 2); }
     if (mission && (tick >> 2) % 2) { ctx.fillStyle = '#ffd23f'; ctx.fillRect(Math.round(mx + mission.tx / W_.WPX * mw) - 1, Math.round(my + mission.ty / W_.HPX * mh) - 1, 2, 2); }
+    if (v3) { const ma = City3D.cam.a, px0 = mx + me.x / W_.WPX * mw, py0 = my + me.y / W_.HPX * mh; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(px0, py0); ctx.lineTo(px0 + Math.cos(ma) * 7, py0 + Math.sin(ma) * 7); ctx.stroke(); }
     if ((tick >> 3) % 2) { ctx.fillStyle = '#ff4f9a'; ctx.fillRect(Math.round(mx + me.x / W_.WPX * mw) - 1, Math.round(my + me.y / W_.HPX * mh) - 1, 2, 2); }
     ctx.fillStyle = 'rgba(10,8,30,.75)'; ctx.fillRect(mx, my, 9, 8); ctx.fillStyle = '#fff'; ctx.fillText('+', mx + 2, my);
 
@@ -1148,8 +1190,15 @@ const City = (() => {
   }
 
   // ---- тап по холсту: мини-карта, большая карта, показ кнопок в полноэкранном режиме ----
+  function onLookMove(e) {
+    if (!look || look.id !== e.pointerId || view === 'top' || veh || state !== 'play' || mapOpen) return;
+    const r = cv.getBoundingClientRect(), dx = (e.clientX - look.x) / r.width * vw();
+    look.x = e.clientX;
+    if (Math.abs(e.clientX - look.x0) > 4 || look.moved) { look.moved = true; me.a += dx * 0.022; while (me.a > Math.PI) me.a -= 6.283; while (me.a < -Math.PI) me.a += 6.283; }
+  }
   function onCanvasTap(e) {
     if (!cv || state !== 'play') return;
+    look = { id: e.pointerId, x: e.clientX, x0: e.clientX, moved: false };
     const r = cv.getBoundingClientRect(), W = vw(), H = vh();
     const cx = (e.clientX - r.left) / r.width * W, cy = (e.clientY - r.top) / r.height * H;
     if (mapOpen) {
@@ -1217,6 +1266,7 @@ const City = (() => {
       if (fs) { setFs(false); e.preventDefault(); return; }
     }
     if ((e.key === 'm' || e.key === 'M' || e.key === 'ь' || e.key === 'Ь') && down && state === 'play') { mapOpen = !mapOpen; release(); e.preventDefault(); return; }
+    if ((e.key === 'v' || e.key === 'V' || e.key === 'м' || e.key === 'М') && down && state === 'play') { cycleView(); e.preventDefault(); return; }
     if ((e.key === 'r' || e.key === 'R' || e.key === 'к' || e.key === 'К') && down && state === 'play') { nextRadio(); e.preventDefault(); return; }
     if ((e.key === 'e' || e.key === 'Enter') && down) { if (state === 'play' && !mapOpen) act = true; else if (state === 'shop') closeShop(); e.preventDefault(); return; }
     if ((e.key === 'q' || e.key === 'Q') && down && state === 'play') { swap = true; e.preventDefault(); return; }
@@ -1234,18 +1284,33 @@ const City = (() => {
     const left = pref.ctl === 'dpad'
       ? '<div class="dpad cdpad"><button class="u" data-hold="up" aria-label="Вверх">▲</button><button class="l" data-hold="left" aria-label="Влево">◀</button><button class="r" data-hold="right" aria-label="Вправо">▶</button><button class="d" data-hold="down" aria-label="Вниз">▼</button></div>'
       : Pad.stickHtml;
-    box.innerHTML = left + '<div class="acts gta-acts"><div class="acts-row"><button class="sub" data-radio="1" aria-label="Радио">📻</button><button class="sub" data-swap="1" aria-label="Оружие">🔁</button><button class="sub" data-hold="boost" aria-label="Нитро">⚡</button></div><div class="acts-row"><button data-hold="fire" aria-label="Огонь">🔫</button><button data-tap="1" aria-label="Действие">✋</button></div></div>';
+    box.innerHTML = left + '<div class="acts gta-acts"><div class="acts-row"><button class="sub" data-radio="1" aria-label="Радио">📻</button><button class="sub" data-swap="1" aria-label="Оружие">🔁</button><button class="sub" data-hold="boost" aria-label="Нитро">⚡</button><button class="sub" data-view="1" aria-label="Вид">' + VIEW_ICO[view] + '</button></div><div class="acts-row"><button data-hold="fire" aria-label="Огонь">🔫</button><button data-tap="1" aria-label="Действие">✋</button></div></div>';
     if (pref.ctl !== 'dpad') Pad.stick(box.querySelector('.stick'), (x, y) => { keys.ax = x; keys.ay = y; });
     Pad.hold(box, keys);
     box.querySelectorAll('[data-tap]').forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); if (state === 'play' && !mapOpen) act = true; }));
     box.querySelectorAll('[data-swap]').forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); if (state === 'play' && !mapOpen) swap = true; }));
     box.querySelectorAll('[data-radio]').forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); if (state === 'play') nextRadio(); }));
+    box.querySelectorAll('[data-view]').forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); if (state === 'play' || state === 'title') cycleView(); }));
+    renderOpts();
+  }
+  const VIEW_ICO = { top: '🗺', third: '🎥', first: '👁' };
+  function setView(v) {
+    view = ['top', 'third', 'first'].includes(v) ? v : 'third'; pref.view = view;
+    try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ }
+    if (view !== 'top' && !(me.a === me.a)) me.a = 0;
+    if (window.City3D) City3D.reset();
+    document.querySelectorAll('#cityPad [data-view]').forEach(b => { b.textContent = VIEW_ICO[view]; });
+    renderOpts();
+    pops.push({ x: me.x, y: me.y - 12, t: 40, s: view === 'top' ? '🗺 ВИД СВЕРХУ' : view === 'third' ? '🎥 ОТ 3 ЛИЦА' : '👁 ОТ 1 ЛИЦА' });
+  }
+  const cycleView = () => setView(view === 'third' ? 'first' : view === 'first' ? 'top' : 'third');
+  function renderOpts() {
     const o = document.getElementById('cityCtl');
-    if (o) o.innerHTML = `<p class="muted">Управление</p><div class="chips"><button class="btn ${pref.ctl !== 'dpad' ? 'primary' : ''}" data-act="cityCtl" data-v="stick">🕹 Джойстик</button><button class="btn ${pref.ctl === 'dpad' ? 'primary' : ''}" data-act="cityCtl" data-v="dpad">⬛ Кнопки</button><button class="btn ${pref.drive !== 'classic' ? 'primary' : ''}" data-act="cityDrive" data-v="easy">🚗 Авто: как пешком</button><button class="btn ${pref.drive === 'classic' ? 'primary' : ''}" data-act="cityDrive" data-v="classic">🎡 Авто: руль</button><button class="btn" data-act="cityFs">⛶ Горизонтальный экран</button></div>`;
+    if (o) o.innerHTML = `<p class="muted">Вид</p><div class="chips"><button class="btn ${view === 'third' ? 'primary' : ''}" data-act="cityView" data-v="third">🎥 От 3 лица</button><button class="btn ${view === 'first' ? 'primary' : ''}" data-act="cityView" data-v="first">👁 От 1 лица</button><button class="btn ${view === 'top' ? 'primary' : ''}" data-act="cityView" data-v="top">🗺 Сверху</button></div><p class="muted">Управление</p><div class="chips"><button class="btn ${pref.ctl !== 'dpad' ? 'primary' : ''}" data-act="cityCtl" data-v="stick">🕹 Джойстик</button><button class="btn ${pref.ctl === 'dpad' ? 'primary' : ''}" data-act="cityCtl" data-v="dpad">⬛ Кнопки</button><button class="btn ${pref.drive !== 'classic' ? 'primary' : ''}" data-act="cityDrive" data-v="easy">🚗 Авто: как пешком</button><button class="btn ${pref.drive === 'classic' ? 'primary' : ''}" data-act="cityDrive" data-v="classic">🎡 Авто: руль</button><button class="btn" data-act="cityFs">⛶ Горизонтальный экран</button></div>`;
   }
   function titleScreen() {
     state = 'title';
-    over.innerHTML = `<h3>СВОБОДНЫЙ<br>ГОРОД 3.0</h3><p>28 локаций · Вертолёт, танк, катера<br>Полиция ★, СТО-тюнинг, банки, дома,<br>погода, большая карта и 8-bit радио!</p><button class="arcbtn" data-act="cityStart">ИГРАТЬ</button>`;
+    over.innerHTML = `<h3>СВОБОДНЫЙ<br>ГОРОД 4.0 · 3D</h3><p>Вид от 3 и от 1 лица — кнопка 🎥<br>28 локаций · вертолёт, танк, катера<br>Полиция ★, тюнинг, банки, дома,<br>погода, GPS-карта и 8-bit радио!</p><button class="arcbtn" data-act="cityStart">ИГРАТЬ</button>`;
     over.hidden = false;
   }
   function mount(el) {
@@ -1259,9 +1324,13 @@ const City = (() => {
         <div class="arcpad citypad" id="cityPad"></div>
       </div>
       <div class="arcopts" id="cityCtl"></div>
-      <p class="muted city-help" style="margin:12px 4px">Машина управляется как пешком (куда ведёшь — туда едет). Нажми на мини-карту (или M) для большой карты с GPS. 📻 радио · 🔁 оружие · ⚡ нитро · 🔫 огонь · ✋ действие/угон. В полном экране кнопки вверху сами скрываются (тап по «⋯» вернёт их).</p>`;
+      <p class="muted city-help" style="margin:12px 4px">Вид переключается кнопкой 🎥 (или V): от 3 лица, от 1 лица или сверху. В 3D: джойстик вверх/вниз — вперёд/назад, влево/вправо — поворот (можно также водить пальцем по экрану, чтобы осмотреться). Нажми на мини-карту (или M) для большой карты с GPS. 📻 радио · 🔁 оружие · ⚡ нитро · 🔫 огонь · ✋ действие/угон. В полном экране кнопки вверху сами скрываются (тап по «⋯» вернёт их).</p>`;
     cv = el.querySelector('#cityc'); ctx = cv.getContext('2d'); ctx.imageSmoothingEnabled = false; over = el.querySelector('#cityOver');
+    cv.style.touchAction = 'none';
     cv.addEventListener('pointerdown', onCanvasTap);
+    cv.addEventListener('pointermove', onLookMove);
+    const endLook = () => { look = null; };
+    cv.addEventListener('pointerup', endLook); cv.addEventListener('pointercancel', endLook); cv.addEventListener('pointerleave', endLook);
     const peek = el.querySelector('#cityFsPeek');
     if (peek) peek.addEventListener('pointerdown', e => { e.preventDefault(); revealFsControls(); });
     document.addEventListener('keydown', kd); document.addEventListener('keyup', ku); window.addEventListener('blur', release);
@@ -1277,15 +1346,16 @@ const City = (() => {
   }
   return {
     mount, stop,
-    start: () => { if (!mounted) return; reset(); state = 'play'; over.hidden = true; K().beep(520, 0.07, 'square', 0.04, 780); },
+    start: () => { if (!mounted) return; reset(); if (window.City3D) City3D.reset(); state = 'play'; over.hidden = true; K().beep(520, 0.07, 'square', 0.04, 780); },
     respawn: () => { if (state === 'dead') respawn(); },
     buy, closeShop,
     toggleFs: () => { if (mounted) setFs(!fs); },
     isFs: () => fs,
     exitFs: () => { if (mapOpen) { mapOpen = false; return true; } if (fs) { setFs(false); return true; } return false; },
+    view: v => setView(v),
     ctl: v => { pref.ctl = v === 'dpad' ? 'dpad' : 'stick'; try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ } renderPad(); },
     drive: v => { pref.drive = v === 'classic' ? 'classic' : 'easy'; try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ } renderPad(); },
-    debug: () => ({ state, me, veh, traffic, cars, cops, ems, peds, animals, bullets, items, barrels, stats, wrecks, clock, wanted, money, mission, rampage, weather, houses, tune, world: W_, solidAt, slowAt, waterAt }),
-    debugSet: o => { Object.assign(me, o.me || {}); if ('clock' in o) clock = o.clock; if ('money' in o) money = o.money; if ('wanted' in o) wanted = o.wanted; }
+    debug: () => ({ view, state, me, veh, traffic, cars, cops, ems, peds, animals, bullets, items, barrels, stats, wrecks, clock, wanted, money, mission, rampage, weather, houses, tune, world: W_, solidAt, slowAt, waterAt }),
+    debugSet: o => { Object.assign(me, o.me || {}); if (o.view) setView(o.view); if (o.veh !== undefined) veh = o.veh; if ('clock' in o) clock = o.clock; if ('money' in o) money = o.money; if ('wanted' in o) wanted = o.wanted; }
   };
 })();

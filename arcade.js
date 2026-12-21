@@ -155,13 +155,14 @@ const Arcade = (() => {
     const horiz = Math.random() < 0.5, k = Math.floor(Math.random() * BLOCKS), off = 5 + Math.random() * 14, p = 6 + Math.random() * (PX - 12);
     return horiz ? { x: p, y: k * 64 + off } : { x: k * 64 + off, y: p };
   };
-  function newTraffic(ax, ay) {
+  function newTraffic(ax, ay, nb) {
     if (ax === undefined) { ax = car.x; ay = car.y; }
+    const B = nb || BLOCKS, PXn = B * 64 + 24;
     for (let n = 0; n < 40; n++) {
-      const d = Math.floor(Math.random() * 4), k = Math.floor(Math.random() * BLOCKS), p = 8 + Math.random() * (PX - 16);
+      const d = Math.floor(Math.random() * 4), k = Math.floor(Math.random() * B), p = 8 + Math.random() * (PXn - 16);
       const lanePos = d === 0 ? k * 64 + 18 : d === 2 ? k * 64 + 6 : d === 1 ? k * 64 + 6 : k * 64 + 18;
       const horiz = d % 2 === 0, c = { d, sp: 0.45 + Math.random() * 0.35, col: TRAFFIC[Math.floor(Math.random() * TRAFFIC.length)], stun: 0, pass: '' };
-      c.x = horiz ? p : lanePos; c.y = horiz ? lanePos : p; c.lx = c.x; c.ly = c.y;
+      c.x = horiz ? p : lanePos; c.y = horiz ? lanePos : p; c.lx = c.x; c.ly = c.y; if (nb) c.B = nb;
       if (Math.hypot(c.x - ax, c.y - ay) > 60) return c;
     }
     return null;
@@ -226,7 +227,7 @@ const Arcade = (() => {
     if (hit) { if (Math.abs(car.v) > 0.8) { beep(110, 0.08, 'sawtooth', 0.04); shake = Math.max(shake, 4); } car.v *= 0.55; }
     if (car.inv > 0) car.inv--;
   }
-  const can = (d, k, j) => d === 0 ? k < BLOCKS - 1 : d === 2 ? k > 0 : d === 1 ? j < BLOCKS - 1 : j > 0;
+  const can = (d, k, j, B) => { B = B || BLOCKS; return d === 0 ? k < B - 1 : d === 2 ? k > 0 : d === 1 ? j < B - 1 : j > 0; };
   function stepTraffic(c, list) {
     list = list || traffic;
     if (c.stun > 0) { c.stun--; return; }
@@ -240,13 +241,13 @@ const Arcade = (() => {
     c.x += fx * c.sp; c.y += fy * c.sp;
     if (horiz) c.y += clamp(c.ly - c.y, -0.4, 0.4); else c.x += clamp(c.lx - c.x, -0.4, 0.4);
     const p1 = horiz ? c.x : c.y, idx = Math.round((p1 - 12) / 64);
-    if (idx < 0 || idx >= BLOCKS) return;
+    if (idx < 0 || idx >= (c.B || BLOCKS)) return;
     const centre = idx * 64 + 12;
     if (!((p0 - centre) * (p1 - centre) <= 0 && p0 !== p1)) return;
     const k = horiz ? idx : Math.round((c.x - 12) / 64), j = horiz ? Math.round((c.y - 12) / 64) : idx, key = k + ',' + j;
     if (key === c.pass) return;
     c.pass = key;
-    const opts = [[c.d, 0.55], [(c.d + 3) % 4, 0.225], [(c.d + 1) % 4, 0.225]].filter(o => can(o[0], k, j));
+    const opts = [[c.d, 0.55], [(c.d + 3) % 4, 0.225], [(c.d + 1) % 4, 0.225]].filter(o => can(o[0], k, j, c.B));
     let nd = (c.d + 2) % 4;
     if (opts.length) {
       let r = Math.random() * opts.reduce((s, o) => s + o[1], 0);

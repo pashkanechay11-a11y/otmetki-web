@@ -7,7 +7,7 @@ const City3D = (() => {
   const norm = a => { while (a > Math.PI) a -= TAU; while (a < -Math.PI) a += TAU; return a; };
   const hash = (a, b, c) => { let h = (a * 374761393 + b * 668265263 + (c || 0) * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
-  let tex = null, hcache = null, wcol = null;
+  let tex = null, hcache = null, kcache = null, wcol = null;
   let buf = null, bctx = null, u32 = null, img = null, bw = 0, bh = 0, lit = null, litU = null, litCv = null, litCtx = null;
   let hd = null, ht = null, hc = null;
   let cam = { x: 0, y: 0, a: 0, k: 0.65, pd: 120, hz: 70, eh: 8, W: 160, H: 144, dx: 1, dy: 0, px: 0, py: 1, r: 1 };
@@ -16,9 +16,14 @@ const City3D = (() => {
 
   function prep(W_) {
     if (tex && tex.src === W_.canvas) return;
-    const c = W_.canvas, id = c.getContext('2d').getImageData(0, 0, c.width, c.height);
-    tex = { src: c, u32: new Uint32Array(id.data.buffer), w: c.width, h: c.height };
-    hcache = new Uint8Array(W_.WT * W_.HT); wcol = new Uint32Array(W_.WT * W_.HT);
+    let c = W_.canvas, sh = 0;
+    if (c.width * c.height > 9e6) { // огромный мир: текстура пола вдвое мельче (экономия памяти)
+      const h = document.createElement('canvas'); h.width = c.width >> 1; h.height = c.height >> 1;
+      const hx = h.getContext('2d'); hx.imageSmoothingEnabled = false; hx.drawImage(c, 0, 0, h.width, h.height); sh = 1; c = h;
+    }
+    const id = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+    tex = { src: W_.canvas, u32: new Uint32Array(id.data.buffer), w: c.width, h: c.height, sh, fw: W_.canvas.width, fh: W_.canvas.height };
+    hcache = new Uint8Array(W_.WT * W_.HT); kcache = new Uint8Array(W_.WT * W_.HT); wcol = new Uint32Array(W_.WT * W_.HT);
   }
   function setupBuf(W, H) {
     if (buf && bw === W && bh === H) return;
@@ -32,12 +37,14 @@ const City3D = (() => {
   function wallInfo(W_, mx, my) {
     const i = my * W_.WT + mx;
     if (hcache[i]) return i;
-    const c = tex.u32[(my * T + 4) * tex.w + mx * T + 4], r = c & 255, g = (c >> 8) & 255, b = (c >> 16) & 255;
-    let h;
-    if ((r << 16 | g << 8 | b) === 0x7a7a88) h = 7;
-    else if (g > r + 10 && g > b + 10) h = 14 + (hash(mx, my, 1) * 6 | 0);
-    else h = 30 + (hash(mx >> 2, my >> 2, 7) * 6 | 0) * 6;
-    hcache[i] = h; wcol[i] = c; return i;
+    const sh = tex.sh, c = tex.u32[(((my * T + 4) >> sh) * tex.w) + ((mx * T + 4) >> sh)], r = c & 255, g = (c >> 8) & 255, b = (c >> 16) & 255;
+    let h, k;
+    const hm = W_.hm ? W_.hm[i] : 0;
+    if ((r << 16 | g << 8 | b) === 0x7a7a88) { h = 7; k = 1; }
+    else if (hm) { h = hm; k = (g > r + 10 && g > b + 10 && hm < 20) ? 0 : (hm < 20 ? 0 : 2); }
+    else if (g > r + 10 && g > b + 10) { h = 14 + (hash(mx, my, 1) * 6 | 0); k = 0; }
+    else { h = 30 + (hash(mx >> 2, my >> 2, 7) * 6 | 0) * 6; k = 2; }
+    hcache[i] = h; kcache[i] = k; wcol[i] = c; return i;
   }
 
   // ---- кэш спрайтов ----
@@ -273,7 +280,7 @@ const City3D = (() => {
 
     // --- пол (из текстуры карты) ---
     u32.fill(0);
-    const tw = tex.w, th = tex.h, tu = tex.u32, near = 120;
+    const tw = tex.w, th = tex.h, tu = tex.u32, near = 120, tsh = tex.sh, fw = tex.fw, fh = tex.fh;
     for (let y = hzI + 1; y < H; y++) {
       const p = y - hz, rd = eh * pd / p;
       if (rd > FAR) { const c = 0xff000000 | (FOG[2] << 16) | (FOG[1] << 8) | FOG[0]; for (let x = 0; x < W; x++) u32[y * W + x] = c; continue; }
@@ -284,7 +291,7 @@ const City3D = (() => {
       for (let x = 0; x < W; x++, wx += sx, wy += sy) {
         const ix = wx | 0, iy = wy | 0;
         let c, cr, cg, cb;
-        if (wx < 0 || wy < 0 || ix >= tw || iy >= th) c = 0xff201830; else c = tu[iy * tw + ix];
+        if (wx < 0 || wy < 0 || ix >= fw || iy >= fh) c = 0xff201830; else c = tu[(iy >> tsh) * tw + (ix >> tsh)];
         cr = c & 255; cg = (c >> 8) & 255; cb = (c >> 16) & 255;
         if (wob && cb > cr + 50 && cb > cg + 15) { const q = ((wx * 0.9 + wy * 0.6 + tick * 0.12) % 7); if (q < 1.6) { cr += 28; cg += 34; cb += 34; if (cb > 255) cb = 255; if (cg > 255) cg = 255; if (cr > 255) cr = 255; } }
         u32[row + x] = 0xff000000 | (((cb * iv + fb) >> 8) << 16) | (((cg * iv + fg) >> 8) << 8) | ((cr * iv + fr) >> 8);
@@ -331,7 +338,7 @@ const City3D = (() => {
         hd[x * HN + q] = d; ht[x * HN + q] = tp;
         const y0 = Math.max(0, Math.floor(tp)), y1 = Math.min(H - 1, Math.floor(bot));
         let cr = base & 255, cg = (base >> 8) & 255, cb = (base >> 16) & 255;
-        const kind = wh === 7 ? 1 : (wh < 20 ? 0 : 2);
+        const kind = bnd ? 2 : kcache[i];
         if (kind === 2 && !bnd) { cr = (cr + 205) >> 1; cg = (cg + 196) >> 1; cb = (cb + 182) >> 1; }
         const f = Math.min(256, Math.pow(d / FAR, 1.5) * 256) | 0, iv = 256 - f, u = hU[q], side2 = hS[q], mxx = hX[q], myy = hY[q];
         for (let y = y0; y <= y1; y++) {

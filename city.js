@@ -148,7 +148,7 @@ const City = (() => {
     return { k, x: s.x, y: s.y, ci, ang: rnd(0, 6.28), t: rnd(40, 180), flee: 0, hp: AN[k].hp, face: 1, st: 'ok', dn: 0, mv: 1, angry: 0 };
   }
   function newTownCar(ci, from) {
-    const c0 = W_.cells[ci], c = K().makeTraffic(-9999, -9999); if (!c) return null;
+    const c0 = W_.cells[ci], c = K().makeTraffic(-9999, -9999, c0.nb || 5); if (!c) return null;
     c.x += c0.x; c.y += c0.y; c.lx += c0.x; c.ly += c0.y; c.town = ci; c.hp = 4; c.hw = false; c.cls = Math.random() < 0.2 ? 'sport' : 'normal';
     if (from && Math.hypot(c.x - from.x, c.y - from.y) < 70) return null;
     return c;
@@ -160,7 +160,7 @@ const City = (() => {
     return { x, y: lane, d, sp: sport ? rnd(1.5, 2.0) : rnd(1.0, 1.6), col: sport ? pick(palSports) : pick(K().TRAFFIC), stun: 0, hp: 4, hw: true, town: -1, cls: sport ? 'sport' : 'normal' };
   }
   function parkedCar(ci) {
-    const t = W_.cells[ci], k = Math.floor(Math.random() * 5), p = rnd(20, 324), side = Math.random() < 0.5 ? 4 : 20, horiz = Math.random() < 0.5;
+    const t = W_.cells[ci], k = Math.floor(Math.random() * (t.nb || 5)), p = rnd(20, (t.nb || 5) * 64 + 4), side = Math.random() < 0.5 ? 4 : 20, horiz = Math.random() < 0.5;
     const x = t.x + (horiz ? p : k * 64 + side), y = t.y + (horiz ? k * 64 + side : p);
     if (blockedR(x, y, 4)) return null;
     return makeCar(x, y, horiz ? (side === 4 ? Math.PI : 0) : (side === 4 ? -Math.PI / 2 : Math.PI / 2), Math.random() < 0.25 ? 'sport' : 'normal');
@@ -172,6 +172,7 @@ const City = (() => {
     K().useLayout();
     initCarPals();
     W_ = World.build(K());
+    MINI_H = Math.round(MINI_W * W_.HPX / W_.WPX);
     const th = K().store.theme; clock = th === 'night' ? 22.5 : th === 'sunset' ? 18 : 9;
     me = { x: W_.start.x, y: W_.start.y, hp: 5, arm: 2, a: 0, wpn: 'pistol', invW: { pistol: 18, shotgun: 0, smg: 0, rpg: 0 }, cd: 0, inv: 0, ph: 0 };
     stats = { boom: 0, ko: 0, mis: 0 };
@@ -188,7 +189,7 @@ const City = (() => {
     weather = 'clear'; weatherT = 1800; lightning = 0;
     cars.push(makeCar(me.x + 14, me.y, 0, 'sport', K().PALS[K().store.car] || K().PALS[0]));
     W_.cells.forEach((c, i) => {
-      const near_ = Math.hypot(c.x + 172 - me.x, c.y + 172 - me.y) < 250 ? me : null;
+      const near_ = Math.hypot(c.x + c.w / 2 - me.x, c.y + c.h / 2 - me.y) < 250 ? me : null;
       if (c.t === 'town') {
         for (let n = 0; n < 4; n++) { const p = parkedCar(i); if (p) cars.push(p); }
         for (let n = 0; n < TRAF_T; n++) { const t = newTownCar(i, near_); if (t) traffic.push(t); }
@@ -310,7 +311,7 @@ const City = (() => {
     if (mission) { pops.push({ x: me.x, y: me.y - 10, t: 40, s: 'УЖЕ ЕСТЬ МИССИЯ' }); return; }
     const kind = force || pick(['deliver', 'race', 'steal', 'boom', 'taxi', 'convoy', 'hunt', 'bounty', 'getaway']);
     if (kind === 'deliver') {
-      const dst = pick(W_.pois.filter(p => Math.hypot(p.x - me.x, p.y - me.y) > 420)) || W_.pois[0];
+      const dst = pick(W_.pois.filter(p => { const d = Math.hypot(p.x - me.x, p.y - me.y); return d > 420 && d < 2300; })) || W_.pois[0];
       mission = { kind, title: '📦 ДОСТАВКА', tx: dst.x, ty: dst.y, t: 55 * 60, reward: 150 };
     } else if (kind === 'race') {
       const pts = []; let cx = me.x, cy = me.y;
@@ -324,36 +325,44 @@ const City = (() => {
       const b = pick(W_.pois.filter(p => Math.hypot(p.x - a.x, p.y - a.y) > 420)) || W_.pois[1];
       mission = { kind, title: '🚕 ТАКСИ: ПАССАЖИР', tx: a.x, ty: a.y, dst: b, phase: 0, t: 85 * 60, reward: 210 };
     } else if (kind === 'convoy') {
-      const cells = W_.cells.map((q, i) => i).filter(i => Math.hypot(W_.cells[i].x + 172 - me.x, W_.cells[i].y + 172 - me.y) > 300);
+      const cells = W_.cells.map((q, i) => i).filter(i => Math.hypot(W_.cells[i].x + W_.CELL / 2 - me.x, W_.cells[i].y + W_.CELL / 2 - me.y) > 300);
       let car = null; for (let n = 0; n < 8 && !car; n++) car = newTownCar(pick(cells));
       if (!car) { mission = { kind: 'deliver', title: '📦 ДОСТАВКА', tx: W_.pois[0].x, ty: W_.pois[0].y, t: 55 * 60, reward: 150 }; }
       else { car.hp = 9; car.col = palArmor; car.cls = 'armor'; car.target = true; traffic.push(car); mission = { kind, car, title: '💰 ИНКАССАТОР', tx: car.x, ty: car.y, t: 90 * 60, reward: 380 }; }
     } else if (kind === 'hunt') {
-      const cells = W_.cells.map((q, i) => i).filter(i => W_.cells[i].ani && W_.cells[i].ani.length && Math.hypot(W_.cells[i].x + 172 - me.x, W_.cells[i].y + 172 - me.y) > 280);
+      const cells = W_.cells.map((q, i) => i).filter(i => W_.cells[i].ani && W_.cells[i].ani.length && Math.hypot(W_.cells[i].x + W_.CELL / 2 - me.x, W_.cells[i].y + W_.CELL / 2 - me.y) > 280);
       const ci = pick(cells) || 0, tg = [];
       for (let n = 0; n < 3; n++) { const a = newAnimal(ci); if (a) { a.hunt = true; animals.push(a); tg.push(a); } }
       if (!tg.length) { mission = { kind: 'deliver', title: '📦 ДОСТАВКА', tx: W_.pois[0].x, ty: W_.pois[0].y, t: 55 * 60, reward: 150 }; }
       else mission = { kind, targets: tg, title: '🐺 ОХОТА (0/' + tg.length + ')', tx: tg[0].x, ty: tg[0].y, t: 85 * 60, reward: 260 };
     } else if (kind === 'bounty') {
-      const ci = pick(W_.cells.map((q, i) => i).filter(i => Math.hypot(W_.cells[i].x + 172 - me.x, W_.cells[i].y + 172 - me.y) > 260)) || 0;
+      const ci = pick(W_.cells.map((q, i) => i).filter(i => Math.hypot(W_.cells[i].x + W_.CELL / 2 - me.x, W_.cells[i].y + W_.CELL / 2 - me.y) > 260)) || 0;
       const s = spot(W_.cells[ci], 0);
       const pd = makePed(s ? s.x : W_.cells[ci].x + 100, s ? s.y : W_.cells[ci].y + 100, ci, false);
       pd.pal = { h: '#111111', s: '#f2c9a0', c: '#ffd23f', p: '#111111' }; pd.bounty = true; peds.push(pd);
       mission = { kind, ped: pd, title: '🎯 ЗА ГОЛОВУ', tx: pd.x, ty: pd.y, t: 80 * 60, reward: 320 };
     } else if (kind === 'getaway') {
-      const dst = pick(W_.pois.filter(p => p.type === 'garage' || p.type === 'house' || p.type === 'cafe').filter(p => Math.hypot(p.x - me.x, p.y - me.y) > 360)) || W_.pois[0];
+      const dst = pick(W_.pois.filter(p => p.type === 'garage' || p.type === 'house' || p.type === 'cafe').filter(p => { const d = Math.hypot(p.x - me.x, p.y - me.y); return d > 360 && d < 2300; })) || W_.pois[0];
       wanted = Math.max(wanted, 3); wantedT = 1600; copCd = 0;
       mission = { kind, title: '🚨 ПОБЕГ ОТ ПОЛИЦИИ', tx: dst.x, ty: dst.y, t: 70 * 60, reward: 400 };
     } else if (kind === 'steal') {
-      const dst = W_.pois.find(p => p.type === 'garage' && Math.hypot(p.x - me.x, p.y - me.y) > 380) || W_.pois[0];
+      const dst = W_.pois.find(p => p.type === 'garage' && Math.hypot(p.x - me.x, p.y - me.y) > 380 && Math.hypot(p.x - me.x, p.y - me.y) < 2300) || W_.pois[0];
       mission = { kind, title: '🚗 УГОН НА ЗАКАЗ', tx: dst.x, ty: dst.y, t: 65 * 60, reward: 180 };
     } else {
-      const c = pick(W_.cells.filter(q => Math.hypot(q.x + 172 - me.x, q.y + 172 - me.y) > 320)) || W_.cells[0];
+      const c = pick(W_.cells.filter(q => Math.hypot(q.x + W_.CELL / 2 - me.x, q.y + W_.CELL / 2 - me.y) > 320)) || W_.cells[0];
       const s1 = spot(c, 0), s2 = spot(c, 0);
       const b1 = { x: s1 ? s1.x : c.x + 120, y: s1 ? s1.y : c.y + 120, kind: 'barrel', hp: 1, target: true };
       const b2 = { x: s2 ? s2.x : c.x + 200, y: s2 ? s2.y : c.y + 200, kind: 'barrel', hp: 1, target: true };
       barrels.push(b1, b2);
       mission = { kind, title: '💥 ЗАЧИСТКА (0/2)', targets: [b1, b2], tx: b1.x, ty: b1.y, t: 80 * 60, reward: 240 };
+    }
+    { // время на миссию — по длине маршрута (карта большая)
+      let L = 0, px = me.x, py = me.y;
+      const legs = mission.pts ? mission.pts : [{ x: mission.tx, y: mission.ty }];
+      for (const q of legs) { L += Math.hypot(q.x - px, q.y - py); px = q.x; py = q.y; }
+      if (mission.dst) L += Math.hypot(mission.dst.x - px, mission.dst.y - py);
+      mission.t = Math.max(mission.t, Math.round((L / 2.4 + 20 * 60 * 0.6) * 1.0 + 25 * 60));
+      if (mission.kind === 'race') mission.t = Math.max(90 * 60, mission.t);
     }
     banner = { s: mission.title, t: 150 };
     K().beep(580, 0.09, 'square', 0.05, 880);
@@ -955,7 +964,7 @@ const City = (() => {
   }
   function topUp() {
     W_.cells.forEach((c, i) => {
-      if (Math.hypot(c.x + 172 - me.x, c.y + 172 - me.y) > 560) return;
+      if (Math.hypot(c.x + c.w / 2 - me.x, c.y + c.h / 2 - me.y) > 560) return;
       if (c.peds && peds.filter(p => p.cell === i && p.st !== 'down' && !p.cop).length < c.peds) { const p = newPed(i, me); if (p) peds.push(p); }
       if (c.t === 'town' && traffic.filter(t => t.town === i).length < TRAF_T) { const t = newTownCar(i, me); if (t) traffic.push(t); }
       if (c.ani && animals.filter(a => a.ci === i && a.st !== 'down').length < ANI_T) { const a = newAnimal(i, me); if (a) animals.push(a); }
@@ -1099,21 +1108,21 @@ const City = (() => {
     const mr = mapRect(W, H);
     ctx.drawImage(W_.canvas, 0, 0, W_.WPX, W_.HPX, mr.x, mr.y, mr.w, mr.h);
     ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1; ctx.strokeRect(mr.x - 1, mr.y - 1, mr.w + 2, mr.h + 2);
+    // маркеры СТО, банков, домов, оружеек
+    for (const p of W_.pois) {
+      const px = Math.round(mr.x + p.x / W_.WPX * mr.w), py = Math.round(mr.y + p.y / W_.HPX * mr.h);
+      ctx.fillStyle = POI_COL[p.type] || '#fff'; ctx.fillRect(px, py, 2, 2);
+    }
     // подписи ключевых локаций
     ctx.font = 'bold 6px monospace'; ctx.textBaseline = 'top';
     for (const c of W_.cells) {
       if (['town', 'airport', 'military', 'race', 'mall', 'park', 'port'].includes(c.t)) {
         const cx = Math.round(mr.x + (c.x + c.w / 2) / W_.WPX * mr.w);
         const cy = Math.round(mr.y + (c.y + c.h / 2) / W_.HPX * mr.h);
-        const nm = c.name.split(' ')[0].slice(0, 7);
+        const nm = c.name.split(' ')[0].slice(0, 5);
         ctx.fillStyle = 'rgba(10,8,28,.72)'; ctx.fillRect(cx - nm.length * 2 - 2, cy - 4, nm.length * 4 + 4, 8);
         ctx.fillStyle = '#fff'; ctx.fillText(nm, cx - nm.length * 2, cy - 3);
       }
-    }
-    // маркеры СТО, банков, домов, оружеек
-    for (const p of W_.pois) {
-      const px = Math.round(mr.x + p.x / W_.WPX * mr.w), py = Math.round(mr.y + p.y / W_.HPX * mr.h);
-      ctx.fillStyle = POI_COL[p.type] || '#fff'; ctx.fillRect(px - 1, py - 1, 3, 3);
     }
     // GPS-маркер, миссия, игрок
     if (waypoint) {
@@ -1135,7 +1144,7 @@ const City = (() => {
 
   const POI_COL = { garage: '#5ab8ff', shop: '#ffd23f', cafe: '#8dff7a', gas: '#ff8a3a', mission: '#ff4f9a', bank: '#2dff8a', house: '#c28bff', rampage: '#ff3b5c' };
   const POI_SYM = { garage: 'S', shop: 'G', cafe: '+', gas: 'F', mission: '!', bank: '$', house: 'H', rampage: 'R' };
-  const MINI_W = 54, MINI_H = 36;
+  const MINI_W = 54; let MINI_H = 43;
   function draw() {
     const W = vw(), H = vh();
     if (mapOpen) { drawBigMap(W, H); return; }

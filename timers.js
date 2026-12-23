@@ -10,19 +10,26 @@ const Timers = (() => {
     { ico: '😴', label: 'Перерыв', ms: 20 * 60000 }
   ];
   let list = [];
-  let mounted = null, tickId = 0, alarmId = 0, audio = null;
+  let mounted = null, tickId = 0, alarmId = 0, audio = null, activeOscs = [];
   let draft = { label: '', h: 0, m: 15, s: 0 };
+  const hasNative = () => !!(window.Android && typeof Android.setTimers === 'function');
 
   function load() {
-    try { list = JSON.parse(localStorage.getItem(KEY) || '[]'); if (!Array.isArray(list)) list = []; } catch (e) { list = []; }
+    let raw = null;
+    if (window.Android && typeof Android.getTimers === 'function') {
+      try { const nr = Android.getTimers(); if (nr && nr !== '[]') raw = nr; } catch (e) { /* ок */ }
+    }
+    if (!raw) {
+      try { raw = localStorage.getItem(KEY) || '[]'; } catch (e) { raw = '[]'; }
+    }
+    try { list = JSON.parse(raw); if (!Array.isArray(list)) list = []; } catch (e) { list = []; }
     const now = Date.now();
-    // если приложение было закрыто, а таймер уже истёк — помечаем завершённым (Android уже показал уведомление)
     let changed = false;
     for (const t of list) {
       if (t.running && t.end <= now) {
+        const elapsed = now - t.end;
         t.running = false; t.remMs = 0; t.end = 0;
-        // если истёк меньше 90 секунд назад — позвоним, чтобы пользователь заметил при открытии
-        if (now - t.end < 90000) t.ringing = true;
+        if (elapsed < 90000) t.ringing = true;
         changed = true;
       }
     }
@@ -33,10 +40,20 @@ const Timers = (() => {
     if (doSync !== false) syncNative();
   }
   function syncNative() {
-    const active = list.filter(t => t.running && t.end > Date.now()).map(t => ({ id: t.id, label: t.label, end: t.end }));
-    if (window.Android && typeof Android.setTimers === 'function') {
-      try { Android.setTimers(JSON.stringify(active)); } catch (e) { /* ок */ }
+    if (hasNative()) {
+      try { Android.setTimers(JSON.stringify(list)); } catch (e) { /* ок */ }
     }
+  }
+  function fromNative(json) {
+    try {
+      const arr = JSON.parse(json);
+      if (!Array.isArray(arr)) return;
+      list = arr;
+      try { localStorage.setItem(KEY, JSON.stringify(list)); } catch (e) { /* ок */ }
+      if (!list.some(t => t.ringing)) stopAlarm(false);
+      render();
+      updateBadges();
+    } catch (e) { /* ок */ }
   }
   function askNotify() {
     if (window.Android && typeof Android.requestNotifications === 'function') {
@@ -54,8 +71,9 @@ const Timers = (() => {
   }
   function rem(t) { return t.running ? Math.max(0, t.end - Date.now()) : Math.max(0, t.remMs || 0); }
 
-  // ---- звуковой сигнал (Web Audio API) ----
+  // ---- звуковой сигнал (Web Audio API для веба + управление нативным звуком Android) ----
   function beepPulse() {
+    if (hasNative()) return; // на Android звучит системный Ringtone из Timers.java (чтобы не было двойного звука)
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)();
       if (audio.state === 'suspended') audio.resume();
@@ -69,20 +87,28 @@ const Timers = (() => {
         g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.16 + 0.14);
         o.connect(g); g.connect(audio.destination);
         o.start(now + i * 0.16); o.stop(now + i * 0.16 + 0.15);
+        activeOscs.push(o);
+        o.onended = () => { activeOscs = activeOscs.filter(x => x !== o); };
       }
     } catch (e) { /* ок */ }
     if (navigator.vibrate) try { navigator.vibrate([300, 150, 300]); } catch (e) { /* ок */ }
   }
   function startAlarm() {
-    if (alarmId) return;
+    if (hasNative() || alarmId) return;
     beepPulse();
     alarmId = setInterval(() => {
-      if (!list.some(t => t.ringing)) { stopAlarm(); return; }
+      if (!list.some(t => t.ringing)) { stopAlarm(true); return; }
       beepPulse();
     }, 1300);
   }
-  function stopAlarm() {
+  function stopAlarm(stopNative) {
     if (alarmId) { clearInterval(alarmId); alarmId = 0; }
+    activeOscs.forEach(o => { try { o.stop(); o.disconnect(); } catch (e) { /* ок */ } });
+    activeOscs = [];
+    if (navigator.vibrate) try { navigator.vibrate(0); } catch (e) { /* ок */ }
+    if (stopNative !== false && window.Android && typeof Android.stopTimerAlarm === 'function') {
+      try { Android.stopTimerAlarm(); } catch (e) { /* ок */ }
+    }
   }
   function webNotify(label) {
     if (window.Android) return; // на Android уведомление уже даёт AlarmReceiver
@@ -268,10 +294,17 @@ const Timers = (() => {
   load();
   if (list.some(t => t.ringing)) startAlarm();
   tickId = setInterval(onTick, 250);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) onTick(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      if (window.Android && typeof Android.getTimers === 'function') {
+        try { fromNative(Android.getTimers()); } catch (e) { /* ок */ }
+      }
+      onTick();
+    }
+  });
 
   return {
-    mount, unmount, add, addFromForm, quick, preset, toggle, plusMin, resetOne, dismiss, dismissAll, remove,
+    mount, unmount, add, addFromForm, quick, preset, toggle, plusMin, resetOne, dismiss, dismissAll, remove, fromNative,
     summaryText, hasActive: () => list.some(t => t.running || t.ringing)
   };
 })();

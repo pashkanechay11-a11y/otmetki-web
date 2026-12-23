@@ -142,10 +142,13 @@ const Timers = (() => {
   }
   function plusMin(id) {
     const t = list.find(x => x.id === id); if (!t) return;
+    const wasRinging = t.ringing;
     t.ringing = false;
-    if (t.running) { t.end += 60000; t.totalMs += 60000; }
+    if (wasRinging) {
+      t.running = true; t.remMs = 60000; t.totalMs = 60000; t.end = Date.now() + 60000;
+    } else if (t.running) { t.end += 60000; t.totalMs += 60000; }
     else { t.remMs += 60000; t.totalMs += 60000; }
-    if (!list.some(x => x.ringing)) stopAlarm();
+    if (!list.some(x => x.ringing)) stopAlarm(true);
     save(true); render(); updateBadges();
   }
   function resetOne(id) {
@@ -212,10 +215,16 @@ const Timers = (() => {
       if (!bar) {
         bar = document.createElement('div');
         bar.id = 'tmRingBanner';
-        bar.className = 'glass tm-banner';
+        bar.className = 'tm-fullscreen';
         document.body.appendChild(bar);
       }
-      bar.innerHTML = `<span>⏰ <strong>${esc(ring.label)}</strong> — время вышло!</span><button class="btn primary small" data-act="tmDismissAll">🔕 Стоп</button>`;
+      bar.innerHTML = `<div class="tm-fs-card glass">
+        <div class="tm-fs-ico">⏰</div>
+        <h2>${esc(ring.label)}</h2>
+        <p class="tm-fs-sub">00:00 · Время вышло!</p>
+        <button class="btn primary wide tm-fs-btn" data-act="tmDismissAll">🔕 Выключить сигнал</button>
+        <button class="btn wide" data-act="tmPlus" data-id="${ring.id}">+1 минута</button>
+      </div>`;
     } else if (bar) {
       bar.remove();
     }

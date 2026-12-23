@@ -240,12 +240,17 @@ function togetherCard() {
   return `<button class="glass card opener" data-act="togetherEdit"><span class="ico">💞</span>
     <span class="grow"><strong>Мы вместе ${t.days} ${dayWord(t.days)}</strong><small>${esc(Cycle.durationText(t))}${ev ? ' · ' + esc(evText(ev)) : ''}</small></span><b>›</b></button>`;
 }
+function timersCard() {
+  return `<button class="glass card opener" data-act="openTimers"><span class="ico">⏱</span>
+    <span class="grow"><strong>Таймеры</strong><small class="tm-summary">${esc(Timers.summaryText())}</small></span><b>›</b></button>`;
+}
 function renderMoments() {
+  if (timersOpen) { Timers.mount($('#page-moments')); return; }
   const month = markDate.slice(0, 7);
   const count = id => Object.keys(state.log).filter(d => d.startsWith(month)).reduce((s, d) => s + (state.log[d][id] || 0), 0);
   const day = state.log[markDate] || {};
   const done = state.activities.filter(a => day[a.id]);
-  $('#page-moments').innerHTML = togetherCard() + `
+  $('#page-moments').innerHTML = togetherCard() + timersCard() + `
     <div class="glass card"><h2>За какой день отмечаем</h2>
       <input type="date" id="markDate" value="${markDate}" max="${today()}"></div>
     <div class="grid">${state.activities.map(a => `
@@ -398,7 +403,7 @@ function gxStart(id, mode) { gx.id = id; gx.mode = mode; gx.card = gx.dice = nul
 const adultSheet = (act, data) => openSheet(`<h2>Раздел 18+</h2>
   <p class="muted">Откровенные идеи для двоих. Только если вам обоим есть 18 и вы оба согласны.</p>
   <button class="btn on wide" data-act="${act}" ${data}>Нам есть 18, продолжить</button><button class="btn wide" data-act="close">Отмена</button>`);
-let gameOpen = false, cycleOpen = false, posesOpen = false, startOpen = false, arcadeOpen = false;
+let gameOpen = false, cycleOpen = false, posesOpen = false, startOpen = false, arcadeOpen = false, timersOpen = false;
 function renderGames() {
   if (arcadeOpen) return;      // холст игры живёт сам, перерисовка страницы его бы сбросила
   if (startOpen) {
@@ -603,6 +608,7 @@ function renderDates() {
   $('#page-dates').innerHTML = `
     <button class="glass card opener" data-act="remOpen"><span class="ico">🔔</span>
       <span class="grow"><strong>Напоминания</strong><small>${state.cfg.notify ? 'Включены · ' + state.cfg.notifyTime + (state.cfg.notifyDays ? ', за ' + state.cfg.notifyDays + ' дн.' : '') : 'Выключены'}</small></span><b>›</b></button>
+    ${timersCard()}
     <div class="glass card"><h2>Ближайшие</h2>${list.length ? list.slice(0, 3).map(b => row(b, 'data-act="' + (b.kind === 'person' ? 'personEdit' : 'selfEdit') + '" data-id="' + (b.id || '') + '" data-who="' + b.kind + '"')).join('') : '<p class="muted">Пока нет дат. Добавьте ниже.</p>'}</div>
     <div class="glass card"><h2>Мы</h2>
       <button class="row entry rowbtn" data-act="selfEdit" data-who="me"><span class="grow">🎂 Мой день рождения</span><span class="muted">${me ? fmtDay(me.date) : 'указать'}</span></button>
@@ -816,6 +822,17 @@ const actions = {
     posesOpen = true; render(); pour(true);
   },
   posesOk: () => { game.adultOk = true; closeSheet(); posesOpen = true; render(); pour(true); },
+  openTimers: () => { if (tab !== 'moments') goTab('moments'); timersOpen = true; Timers.mount($('#page-moments')); pour(true); },
+  closeTimers: () => { timersOpen = false; Timers.unmount(); render(); pour(false); },
+  tmAdd: () => { if (!Timers.addFromForm()) toast('Укажите время больше 0'); },
+  tmQuick: b => Timers.quick(+b.dataset.m),
+  tmPreset: b => Timers.preset(+b.dataset.i),
+  tmToggle: b => Timers.toggle(b.dataset.id),
+  tmPlus: b => Timers.plusMin(b.dataset.id),
+  tmReset: b => Timers.resetOne(b.dataset.id),
+  tmDismiss: b => Timers.dismiss(b.dataset.id),
+  tmDismissAll: () => Timers.dismissAll(),
+  tmDel: b => Timers.remove(b.dataset.id),
   openArcade: () => { arcadeOpen = true; Arcade.mount($('#page-games')); },
   closeArcade: () => { Arcade.stop(); Snake.stop(); City.stop(); arcadeOpen = false; render(); pour(false); },
   arcStart: () => Arcade.start(),
@@ -970,6 +987,7 @@ function goTab(name) {
   const right = Object.keys(TABS).indexOf(name) > Object.keys(TABS).indexOf(tab);
   if (!dragging) nudge(right ? -7 : 7);
   if (arcadeOpen) { Arcade.stop(); Snake.stop(); City.stop(); arcadeOpen = false; }
+  if (timersOpen) { timersOpen = false; Timers.unmount(); }
   Us.reset();
   gameOpen = cycleOpen = posesOpen = startOpen = false; start.picked = null; posePlay.card = null; gx.id = null; datesView = null;   // при уходе из раздела карточки закрываются
   tab = name; render(); window.scrollTo(0, 0);
@@ -1045,6 +1063,7 @@ document.addEventListener('visibilitychange', () => {   // новый день �
 window.handleBack = () => {
   if (document.documentElement.classList.contains('locked')) return false;   // на экране кода «назад» закрывает приложение
   if (!$('#sheet').hidden) { closeSheet(); return true; }
+  if (timersOpen) { actions.closeTimers(); return true; }
   if (datesView) { actions.wishBack(); return true; }
   if (arcadeOpen) { if (City.exitFs && City.exitFs()) return true; actions.closeArcade(); return true; }
   if (startOpen) { actions.closeStart(); return true; }

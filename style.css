@@ -329,3 +329,4 @@ body.city-fs .citypad .gta-acts button.sub{width:48px;height:48px;font-size:20px
 .tm-fs-card h2{margin:16px 0 6px;font-size:26px}
 .tm-fs-sub{margin:0 0 28px;font-size:16px;color:#ffb8d8;font-weight:600}
 .tm-fs-btn{padding:16px!important;font-size:17px!important;margin-bottom:10px!important}
+.game-cat{font-size:13px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--muted);margin:14px 6px 8px}

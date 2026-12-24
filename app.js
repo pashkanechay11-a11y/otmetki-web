@@ -328,6 +328,47 @@ const slider = (key, label, min, max, unit) => `<div class="slider"><label for="
   <input type="range" id="s-${key}" data-key="${key}" data-unit="${unit}" min="${min}" max="${max}" value="${state.cfg[key]}"></div>`;
 function fill(el) { el.style.setProperty('--p', (el.value - el.min) / (el.max - el.min) * 100 + '%'); }
 
+const RELEASES_URL = 'https://github.com/pashkanechay11-a11y/Otmetki/releases';
+const RELEASES_API = 'https://api.github.com/repos/pashkanechay11-a11y/Otmetki/releases/latest';
+let updState = { status: 'idle', msg: '', url: RELEASES_URL, hasUpdate: false };
+let gamesCat = 'all';
+function curAppVer() {
+  if (window.Android && typeof Android.appVersion === 'function') {
+    try { return Android.appVersion(); } catch (e) { /* ок */ }
+  }
+  return 'Веб-версия';
+}
+function parseVerNums(s) {
+  return String(s || '').replace(/^v/i, '').split('.').map(x => parseInt(x, 10) || 0);
+}
+function isNewerVer(latest, current) {
+  if (!/^v?\d/.test(current)) return true;
+  const a = parseVerNums(latest), b = parseVerNums(current);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+  }
+  return false;
+}
+async function checkAppUpdate() {
+  updState = { status: 'checking', msg: 'Проверяем GitHub Releases…', url: RELEASES_URL, hasUpdate: false };
+  renderSettings();
+  const cur = curAppVer();
+  try {
+    const r = await fetch(RELEASES_API, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    const tag = data.tag_name || data.name || '';
+    const url = data.html_url || RELEASES_URL;
+    if (tag && isNewerVer(tag, cur)) {
+      updState = { status: 'ready', msg: `🎉 Доступно обновление: ${tag}`, url, hasUpdate: true };
+    } else {
+      updState = { status: 'ok', msg: `✓ У вас последняя версия (${tag || cur})`, url, hasUpdate: false };
+    }
+  } catch (e) {
+    updState = { status: 'err', msg: 'Не удалось проверить автоматически (приватный репозиторий или нет сети). Откройте релизы вручную:', url: RELEASES_URL, hasUpdate: true };
+  }
+  if (tab === 'settings') renderSettings();
+}
 function renderSettings() {
   $('#page-settings').innerHTML = `
     <button class="glass card opener" data-act="syncOpen"><span class="ico">💞</span>
@@ -348,6 +389,12 @@ function renderSettings() {
         <button class="del" aria-label="Удалить" data-act="remove" data-id="${a.id}">✕</button></div>`).join('')}
       <button class="btn wide" data-act="new">➕ Новая отметка</button></div>
     ${Lock.card()}
+    <div class="glass card"><h2>Обновление приложения</h2>
+      <p class="muted">Текущая версия: <strong>${esc(curAppVer())}</strong></p>
+      ${updState.msg ? `<p class="muted" style="margin-top:6px;${updState.hasUpdate ? 'color:#ffb8d8;font-weight:600' : ''}">${esc(updState.msg)}</p>` : ''}
+      ${updState.hasUpdate ? `<a class="btn primary wide" style="margin-top:10px" href="${esc(updState.url)}" target="_blank" rel="noopener noreferrer">⬇️ Открыть релизы GitHub</a>` : ''}
+      <button class="btn wide" style="margin-top:8px" data-act="checkUpdate" ${updState.status === 'checking' ? 'disabled' : ''}>${updState.status === 'checking' ? '⏳ Проверка…' : '🔄 Проверить обновления'}</button>
+    </div>
     <div class="glass card"><h2>Резервная копия</h2>
       <p class="muted">Без пары данные хранятся только на этом устройстве. Перед удалением приложения или сменой телефона сохраните копию.</p>
       <button class="btn wide" data-act="export">Сохранить копию</button>
@@ -452,21 +499,32 @@ function renderGames() {
     return;
   }
   if (!gameOpen) {
-    $('#page-games').innerHTML = `
-    <button class="glass card opener" data-act="openGame"><span class="ico">🎲</span>
-      <span class="grow"><strong>Правда или действие</strong><small>Обычный режим и 18+</small></span><b>›</b></button>
-    <button class="glass card opener" data-act="openPoses"><span class="ico">🔥</span>
-      <span class="grow"><strong>Позы</strong><small>18+ · лёгкий, средний и хардкор</small></span><b>›</b></button>
-    <button class="glass card opener" data-act="openArcade"><span class="ico">🚗</span>
-      <span class="grow"><strong>Love Drive</strong><small>8-bit · города, машины, доставка, призрак</small></span><b>›</b></button>
-    <button class="glass card opener" data-act="openCity"><span class="ico">🌆</span>
-      <span class="grow"><strong>Свободный город</strong><small>Love Drive · открытый мир, оружие, угон машин</small></span><b>›</b></button>
-    <button class="glass card opener" data-act="openSnake"><span class="ico">🐍</span>
-      <span class="grow"><strong>Змейка из сердечек</strong><small>8-bit мини-игра · можно вдвоём</small></span><b>›</b></button>
-    <button class="glass card opener" data-act="openStart"><span class="ico">🎯</span>
-      <span class="grow"><strong>С какой позы начнём?</strong><small>18+ · выбираете из трёх вариантов</small></span><b>›</b></button>${
+    const gtaHtml = `
+      <div class="game-cat">🌆 ГТА</div>
+      <button class="glass card opener" data-act="openCity"><span class="ico">🌆</span>
+        <span class="grow"><strong>Свободный город</strong><small>Открытый мир, полиция, миссии, вертолёт и танк</small></span><b>›</b></button>
+      <button class="glass card opener" data-act="openArcade"><span class="ico">🚗</span>
+        <span class="grow"><strong>Love Drive</strong><small>8-bit · города, машины, доставка, призрак</small></span><b>›</b></button>`;
+    const favHtml = `
+      <div class="game-cat">💖 Любимое</div>
+      <button class="glass card opener" data-act="openGame"><span class="ico">🎲</span>
+        <span class="grow"><strong>Правда или действие</strong><small>Обычный режим и 18+</small></span><b>›</b></button>
+      <button class="glass card opener" data-act="openPoses"><span class="ico">🔥</span>
+        <span class="grow"><strong>Позы</strong><small>18+ · лёгкий, средний и хардкор</small></span><b>›</b></button>
+      <button class="glass card opener" data-act="openSnake"><span class="ico">🐍</span>
+        <span class="grow"><strong>Змейка из сердечек</strong><small>8-bit мини-игра · можно вдвоём</small></span><b>›</b></button>
+      <button class="glass card opener" data-act="openStart"><span class="ico">🎯</span>
+        <span class="grow"><strong>С какой позы начнём?</strong><small>18+ · выбираете из трёх вариантов</small></span><b>›</b></button>${
       DECKS.concat(DICE).map(g => `<button class="glass card opener" data-act="openGx" data-id="${g.id}"><span class="ico">${g.ico}</span>
-      <span class="grow"><strong>${esc(g.title)}</strong><small>${esc(g.sub)}${gxModes(g).includes('adult') ? (gxModes(g).length > 1 ? ' · есть 18+' : ' · 18+') : ''}</small></span><b>›</b></button>`).join('')}`;
+        <span class="grow"><strong>${esc(g.title)}</strong><small>${esc(g.sub)}${gxModes(g).includes('adult') ? (gxModes(g).length > 1 ? ' · есть 18+' : ' · 18+') : ''}</small></span><b>›</b></button>`).join('')}`;
+    $('#page-games').innerHTML = `
+      <div class="seg three" style="margin-bottom:14px">
+        <button class="btn ${gamesCat === 'all' ? 'primary' : ''}" data-act="gamesCat" data-v="all">Все</button>
+        <button class="btn ${gamesCat === 'gta' ? 'primary' : ''}" data-act="gamesCat" data-v="gta">🌆 ГТА</button>
+        <button class="btn ${gamesCat === 'fav' ? 'primary' : ''}" data-act="gamesCat" data-v="fav">💖 Любимое</button>
+      </div>
+      ${gamesCat === 'fav' ? '' : gtaHtml}
+      ${gamesCat === 'gta' ? '' : favHtml}`;
     return;
   }
   const c = game.card;
@@ -823,6 +881,8 @@ const actions = {
   },
   posesOk: () => { game.adultOk = true; closeSheet(); posesOpen = true; render(); pour(true); },
   openTimers: () => { if (tab !== 'moments') goTab('moments'); timersOpen = true; Timers.mount($('#page-moments')); pour(true); },
+  gamesCat: b => { gamesCat = b.dataset.v || 'all'; renderGames(); },
+  checkUpdate: () => checkAppUpdate(),
   closeTimers: () => { timersOpen = false; Timers.unmount(); render(); pour(false); },
   tmAdd: () => { if (!Timers.addFromForm()) toast('Укажите время больше 0'); },
   tmQuick: b => Timers.quick(+b.dataset.m),

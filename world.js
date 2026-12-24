@@ -2,29 +2,48 @@
    Города, аэропорт, военная база, автодром, торговый центр, мотель с заправкой, лес, снег, пустыня, ферма, пляж, порт и парк любви.
    Возвращает карту, коллизии, точки взаимодействия (СТО, оружейка, кафе, заправка, миссии) и взрывоопасные бочки. */
 const World = (() => {
-  const T = 8, CELL = 576, HW = 80, COLS = 7, ROWS = 5, CTN = 72;
+  const T = 8, CELL = 576, HW = 80, COLS = 11, ROWS = 7, CTN = 72;
   const WPX = COLS * CELL, HPX = ROWS * CELL + (ROWS - 1) * HW, WT = WPX / T, HT = HPX / T, NB = 9;
   const rowY = r => r * (CELL + HW);
-  const HWYS = [1, 2, 3, 4].map(r => r * CELL + (r - 1) * HW);
+  const HWYS = Array.from({ length: ROWS - 1 }, (_, i) => (i + 1) * CELL + i * HW);
   const town = (name, lay, seed, pal) => ({ t: 'town', name, lay, seed, pal });
   const MAP = [
-    [{ t: 'snow', name: 'СНЕЖНЫЙ ПИК' }, { t: 'military', name: 'ВОЕННАЯ БАЗА' }, town('СЕРДЕЧНАЯ ГАВАНЬ', 'city', 0, 'harbor'), { t: 'farm', name: 'ЗОЛОТЫЕ ПОЛЯ', mill: true }, town('УЮТНЫЙ ХОЛМ', 'resort', 5, 'tropic'), { t: 'forest', name: 'ГЛУХАЯ ЧАЩА' }, { t: 'snow', name: 'ЛЕДЯНОЙ ПЕРЕВАЛ' }],
-    [{ t: 'desert', name: 'КАНЬОН' }, town('СТАРЫЙ ГОРОД', 'old', 9, 'brick'), { t: 'park', name: 'ПАРК ЛЮБВИ' }, { t: 'mall', name: 'ТОРГОВЫЙ ЦЕНТР' }, town('ТЁПЛЫЕ КЛЮЧИ', 'city', 13, 'neon'), { t: 'motel', name: 'МОТЕЛЬ У ТРАССЫ' }, { t: 'desert', name: 'ПЕСЧАНАЯ ПУСТЫНЯ' }],
-    [{ t: 'forest', name: 'ТИХИЙ ЛЕС' }, { t: 'race', name: 'АВТОДРОМ' }, town('ЛУННЫЙ БЕРЕГ', 'resort', 21, 'sun'), { t: 'farm', name: 'ВЕТРЯНАЯ МЕЛЬНИЦА' }, town('ЦВЕТНАЯ СЛОБОДА', 'old', 27, 'harbor'), { t: 'airport', name: 'АЭРОПОРТ' }, { t: 'forest', name: 'СОСНОВЫЙ БОР' }],
-    [{ t: 'forest', name: 'ЗЕЛЁНАЯ ДОЛИНА' }, town('ЗЕЛЁНЫЙ ПОСЁЛОК', 'resort', 41, 'tropic'), { t: 'farm', name: 'СОЛНЕЧНАЯ ФЕРМА' }, town('ЦЕНТРАЛЬНЫЙ', 'city', 45, 'neon'), { t: 'desert', name: 'ОАЗИС' }, town('КИРПИЧНЫЙ ПОСЁЛОК', 'old', 49, 'brick'), { t: 'forest', name: 'ТЁМНЫЙ БОР' }],
-    [{ t: 'beach', name: 'САХАРНЫЙ БЕРЕГ' }, { t: 'port', name: 'ЖЕЛЕЗНЫЙ ПОРТ' }, { t: 'beach', name: 'ПАЛЬМОВАЯ БУХТА' }, town('ЮЖНЫЙ КВАРТАЛ', 'city', 33, 'neon'), { t: 'port', name: 'МАЯЧНАЯ ГАВАНЬ' }, { t: 'motel', name: 'ПРИБРЕЖНЫЙ МОТЕЛЬ' }, { t: 'beach', name: 'ЗАКАТНЫЙ ПЛЯЖ' }]
+    [{ t: 'snow', name: 'СНЕЖНЫЙ ПИК' }, { t: 'military', name: 'ВОЕННАЯ БАЗА' }, town('ЦЕНТРАЛЬНЫЙ', 'city', 45, 'neon'), { t: 'farm', name: 'ЗОЛОТЫЕ ПОЛЯ', mill: true }, town('УЮТНЫЙ ХОЛМ', 'resort', 5, 'tropic'), { t: 'forest', name: 'ГЛУХАЯ ЧАЩА' }, { t: 'lake', name: 'ЗЕРКАЛЬНОЕ ОЗЕРО' }, { t: 'snow', name: 'ЛЕДЯНОЙ ПЕРЕВАЛ' }, { t: 'camp', name: 'КЕМПИНГ СОСНЫ' }, { t: 'snow', name: 'СЕВЕРНЫЙ ХРЕБЕТ' }, town('СЕВЕРНЫЙ ПОСЁЛОК', 'old', 61, 'brick')],
+    [{ t: 'desert', name: 'КАНЬОН' }, town('СТАРЫЙ ГОРОД', 'old', 9, 'brick'), { t: 'park', name: 'ПАРК ЛЮБВИ' }, { t: 'mall', name: 'ТОРГОВЫЙ ЦЕНТР' }, town('ТЁПЛЫЕ КЛЮЧИ', 'city', 13, 'neon'), { t: 'motel', name: 'МОТЕЛЬ У ТРАССЫ' }, { t: 'desert', name: 'ПЕСЧАНАЯ ПУСТЫНЯ' }, { t: 'quarry', name: 'КАРЬЕР' }, { t: 'fair', name: 'ЯРМАРКА' }, { t: 'forest', name: 'ШЕПЧУЩИЙ ЛЕС' }, { t: 'farm', name: 'РАНЧО' }],
+    [{ t: 'forest', name: 'ТИХИЙ ЛЕС' }, { t: 'race', name: 'АВТОДРОМ' }, town('ЛУННЫЙ БЕРЕГ', 'resort', 21, 'sun'), { t: 'farm', name: 'ВЕТРЯНАЯ МЕЛЬНИЦА', mill: true }, town('ЦВЕТНАЯ СЛОБОДА', 'old', 27, 'harbor'), { t: 'airport', name: 'АЭРОПОРТ' }, { t: 'forest', name: 'СОСНОВЫЙ БОР' }, { t: 'stadium', name: 'СТАДИОН' }, town('ЗОЛОТАЯ МИЛЯ', 'city', 67, 'sun'), { t: 'lake', name: 'ГОЛУБОЕ ОЗЕРО' }, { t: 'drivein', name: 'АВТОКИНО' }],
+    [{ t: 'forest', name: 'ЗЕЛЁНАЯ ДОЛИНА' }, town('ЗЕЛЁНЫЙ ПОСЁЛОК', 'resort', 41, 'tropic'), { t: 'farm', name: 'СОЛНЕЧНАЯ ФЕРМА' }, town('СЕРДЕЧНАЯ ГАВАНЬ', 'city', 0, 'harbor'), { t: 'desert', name: 'ОАЗИС' }, town('КИРПИЧНЫЙ ПОСЁЛОК', 'old', 49, 'brick'), { t: 'forest', name: 'ТЁМНЫЙ БОР' }, { t: 'camp', name: 'ЛЕСНОЙ ЛАГЕРЬ' }, { t: 'quarry', name: 'ГРАНИТНЫЙ КАРЬЕР' }, town('РЕЧНОЙ', 'resort', 73, 'tropic'), { t: 'military', name: 'ФОРТ' }],
+    [{ t: 'desert', name: 'ДЮНЫ' }, { t: 'motel', name: 'ПУСТЫННЫЙ МОТЕЛЬ' }, { t: 'forest', name: 'ШИРОКИЙ ЛЕС' }, town('ВОСТОЧНЫЙ', 'old', 81, 'brick'), { t: 'park', name: 'ПАРК ЗАКАТА' }, { t: 'mall', name: 'ГАЛЕРЕЯ' }, { t: 'desert', name: 'СОЛЯНАЯ РАВНИНА' }, { t: 'airport', name: 'ВОЗДУШНАЯ ГАВАНЬ' }, { t: 'farm', name: 'ТИХИЕ ПОЛЯ' }, { t: 'forest', name: 'ДРЕМУЧИЙ ЛЕС' }, { t: 'race', name: 'АВТОДРОМ ЮГ' }],
+    [{ t: 'forest', name: 'ГРИБНОЙ ЛЕС' }, town('ЯНТАРНЫЙ', 'resort', 89, 'sun'), { t: 'lake', name: 'ТИХОЕ ОЗЕРО' }, { t: 'farm', name: 'ЗЕЛЁНЫЕ ХОЛМЫ' }, town('ЗАПАДНЫЙ', 'city', 97, 'neon'), { t: 'camp', name: 'ЛАГЕРЬ У РЕКИ' }, { t: 'stadium', name: 'ЦЕНТРАЛЬНАЯ АРЕНА' }, { t: 'forest', name: 'ГЛУБОКИЙ БОР' }, town('ВИШНЁВЫЙ', 'old', 101, 'harbor'), { t: 'fair', name: 'ЛУНА-ПАРК' }, { t: 'drivein', name: 'АВТОКИНО ЮГ' }],
+    [{ t: 'beach', name: 'САХАРНЫЙ БЕРЕГ' }, { t: 'port', name: 'ЖЕЛЕЗНЫЙ ПОРТ' }, { t: 'beach', name: 'ПАЛЬМОВАЯ БУХТА' }, town('ЮЖНЫЙ КВАРТАЛ', 'city', 33, 'neon'), { t: 'port', name: 'МАЯЧНАЯ ГАВАНЬ' }, { t: 'motel', name: 'ПРИБРЕЖНЫЙ МОТЕЛЬ' }, { t: 'beach', name: 'ЗАКАТНЫЙ ПЛЯЖ' }, { t: 'port', name: 'РЫБАЦКАЯ ГАВАНЬ' }, { t: 'beach', name: 'ЖЕМЧУЖНЫЙ ПЛЯЖ' }, { t: 'beach', name: 'БУХТА ВЕТРОВ' }, { t: 'beach', name: 'КОРАЛЛОВЫЙ БЕРЕГ' }]
   ];
   const ANIMALS = {
     forest: [['rabbit', 0.5], ['deer', 0.35], ['bear', 0.15]], snow: [['rabbit', 0.4], ['deer', 0.3], ['wolf', 0.3]],
-    desert: [['camel', 0.35], ['coyote', 0.3], ['rabbit', 0.35]], farm: [['cow', 0.5], ['sheep', 0.5]], beach: [['crab', 1]]
+    desert: [['camel', 0.35], ['coyote', 0.3], ['rabbit', 0.35]], farm: [['cow', 0.5], ['sheep', 0.5]], beach: [['crab', 1]],
+    lake: [['deer', 0.5], ['rabbit', 0.5]], camp: [['rabbit', 0.4], ['deer', 0.4], ['bear', 0.2]], quarry: [['coyote', 0.6], ['rabbit', 0.4]]
   };
-  const PEDS = { town: 18, park: 12, port: 4, beach: 6, farm: 2, mall: 12, airport: 6, race: 8, motel: 5, military: 3 };
+  const PEDS = { town: 18, park: 12, port: 4, beach: 6, farm: 2, mall: 12, airport: 6, race: 8, motel: 5, military: 3, fair: 16, stadium: 12, drivein: 6, lake: 3, camp: 4, quarry: 2 };
   const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
   function build(K) {
     const hs = K.hs;
-    const canvas = document.createElement('canvas'); canvas.width = WPX; canvas.height = HPX;
-    const g = canvas.getContext('2d');
+    // карта хранится полосами (по ряду зон) — один огромный canvas не влезает в лимиты телефонов
+    const strips = [], stripY = [];
+    for (let r = 0; r < ROWS; r++) { const cv = document.createElement('canvas'); cv.width = WPX; cv.height = CELL + (r < ROWS - 1 ? HW : 0); strips.push(cv); stripY.push(rowY(r)); }
+    const canvas = {
+      width: WPX, height: HPX, strips,
+      // нарисовать кусок карты (sx,sy,sw,sh) в ctx (dx,dy,dw,dh), с масштабом
+      draw(ctx, sx, sy, sw, sh, dx, dy, dw, dh) {
+        if (dw === undefined) { dw = sw; dh = sh; }
+        const kx = dw / sw, ky = dh / sh;
+        for (let r = 0; r < ROWS; r++) {
+          const y0 = stripY[r], y1 = y0 + strips[r].height;
+          const a = Math.max(sy, y0), b = Math.min(sy + sh, y1); if (b <= a) continue;
+          const ax = Math.max(sx, 0), bx = Math.min(sx + sw, WPX); if (bx <= ax) continue;
+          ctx.drawImage(strips[r], ax, a - y0, bx - ax, b - a, dx + (ax - sx) * kx, dy + (a - sy) * ky, (bx - ax) * kx, (b - a) * ky);
+        }
+      }
+    };
+    let g = strips[0].getContext('2d');
     const solid = new Uint8Array(WT * HT), slow = new Uint8Array(WT * HT), water = new Uint8Array(WT * HT);
     const lights = [], extras = [], cells = [], pois = [], barrels = [];
     let cell, rng, occ;
@@ -414,12 +433,90 @@ const World = (() => {
         poi(X(30), Y(13) + 4, 'gas', '⛽ ЗАПРАВКА');
         poi(X(10), Y(28), 'cafe', '🍔 ЗАКУСОЧНАЯ');
       }
+      ,
+      lake() {
+        wild({ ground: '#3f7d46', sp1: '#488a4f', sp2: '#347040', dirt: '#b48a55', dirt2: '#9a7344', nz: (lx, ly) => vn(lx / 6, ly / 6),
+          treeP: f => Math.max(0.02, Math.min(0.6, (f - 0.3) * 1.4)), tree: (lx, ly) => (vn(lx / 9 + 40, ly / 9) > 0.55 ? 'pine' : 'round'), decor: flowerDecor,
+          structs: [{ w: 22, h: 22, n: 2, fn: (lx, ly) => lake(lx, ly, 9, '#2f74c0', '#5aa0e0', '#c8b27a') }, { w: 16, h: 16, n: 1, fn: (lx, ly) => lake(lx, ly, 6, '#2f84d0', '#6ab0f0', '#d8c28a') },
+            { w: 5, h: 4, n: 3, fn: (lx, ly) => cabin(lx, ly) }, { w: 6, h: 5, n: 1, fn: camp, pad: 2 }] });
+      },
+      camp() {
+        wild({ ground: '#35703c', sp1: '#3d7e45', sp2: '#2b5f33', dirt: '#b48a55', dirt2: '#9a7344', nz: (lx, ly) => vn(lx / 5, ly / 5),
+          treeP: f => Math.max(0.03, Math.min(0.8, (f - 0.2) * 1.7)), tree: (lx, ly) => (vn(lx / 9 + 40, ly / 9) > 0.45 ? 'pine' : 'round'), decor: flowerDecor,
+          structs: [{ w: 6, h: 5, n: 4, fn: camp, pad: 2 }, { w: 5, h: 4, n: 4, fn: (lx, ly) => cabin(lx, ly) }, { w: 10, h: 10, n: 1, fn: (lx, ly) => lake(lx, ly, 3.5, '#2f74c0', '#5aa0e0', '#c8b27a') }] });
+      },
+      quarry() {
+        wild({ ground: '#9a9288', sp1: '#8a8278', sp2: '#aaa298', dirt: '#7a7064', dirt2: '#6a6054', nz: (lx, ly) => vn(lx / 4, ly / 4),
+          treeP: f => 0.006 + f * 0.02, tree: 'round',
+          decor: (x, y, h) => { if (h < 0.06) { R(x + 2, y + 4, 4, 3, '#7a766e'); R(x + 2, y + 4, 4, 1, '#b0aaa0'); } else if (h < 0.09) { R(x + 1, y + 5, 6, 1, '#b8b0a4'); } },
+          structs: [{ w: 4, h: 3, n: 5, fn: (lx, ly) => mesa(lx, ly, 4, 3) }, { w: 7, h: 5, n: 2, fn: (lx, ly) => mesa(lx, ly, 7, 5) }, { w: 10, h: 10, n: 1, fn: (lx, ly) => lake(lx, ly, 3.5, '#3a7a9a', '#6aa8c8', '#9a9288') },
+            { w: 1, h: 1, n: 6, pad: 1, fn: (lx, ly) => { S(lx, ly); barrel(X(lx) + 4, Y(ly) + 4, 'barrel'); } }, { w: 5, h: 3, n: 2, fn: (lx, ly) => { SR(lx, ly, 5, 3); HM(lx, ly, 5, 3, 16); R(X(lx) + 2, Y(ly) + 3, 40, 24, '#20202e'); R(X(lx), Y(ly), 40, 24, '#e8a92a'); R(X(lx) + 4, Y(ly) + 4, 14, 10, '#8fd0ff'); R(X(lx), Y(ly) + 20, 40, 4, '#3a3a46'); } }] });
+        extras.push({ x: X(TRK + 5), y: Y(TRK + 1), a: 0 });
+      },
+      fair() {
+        R(cell.x, cell.y, CW, CW, '#6fbf68');
+        for (let y = 0; y < CW; y += 4) for (let x = 0; x < CW; x += 4) { const h = hs(x + cell.x, y + cell.y); if (h < 0.25) R(cell.x + x + 1, cell.y + y + 1, 2, 1, '#7ed07a'); else if (h > 0.9) R(cell.x + x, cell.y + y + 2, 2, 1, '#5aa858'); }
+        markTracks();
+        for (let ly = 0; ly < CT; ly++) for (let lx = 0; lx < CT; lx++) if (isTrack(lx, ly)) R(X(lx), Y(ly), T, T, (lx + ly) % 2 ? '#f0d8b0' : '#e8cfa4');
+        // большое колесо
+        { const cx = X(30) + 4, cy = Y(8) + 4; SR(29, 7, 3, 4); HM(29, 7, 3, 4, 40);
+          for (const a of [-0.5, 0.5]) for (let i = 0; i < 40; i++) R(Math.round(cx + Math.sin(a) * i), Math.round(cy + Math.cos(a) * i), 2, 2, '#4f8dff');
+          g.strokeStyle = '#f2f2f2'; g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, 34, 0, 6.29); g.stroke(); g.strokeStyle = '#ffd23f'; g.lineWidth = 1; g.beginPath(); g.arc(cx, cy, 27, 0, 6.29); g.stroke();
+          for (let k = 0; k < 10; k++) { const a = k * Math.PI / 5; g.strokeStyle = '#d8d8e8'; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * 34, cy + Math.sin(a) * 34); g.stroke(); R(Math.round(cx + Math.cos(a) * 34) - 3, Math.round(cy + Math.sin(a) * 34) - 2, 6, 5, ['#ff4f6d', '#ffd23f', '#5ab8ff', '#8dff7a', '#c28bff'][k % 5]); }
+          disc(cx, cy, 4, '#ffd23f'); light(cx, cy, 52, '#ffe6a0'); hold(24, 0, 14, 12, 0); }
+        // карусели и шатры
+        for (const [lx, ly, col] of [[6, 6, '#ff6f91'], [6, 26, '#5ab8ff'], [26, 26, '#ffd23f']]) { const cx = X(lx) + 4, cy = Y(ly) + 4; SR(lx - 1, ly - 1, 3, 3); HM(lx - 1, ly - 1, 3, 3, 12); disc(cx, cy, 20, '#00000030'); disc(cx, cy, 19, '#f2e6c8'); for (let k = 0; k < 8; k++) { g.fillStyle = k % 2 ? col : '#ffffff'; g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, 17, k * Math.PI / 4, (k + 1) * Math.PI / 4); g.fill(); } disc(cx, cy, 4, '#ffd23f'); light(cx, cy, 34, '#ffd0f0'); hold(lx - 3, ly - 3, 8, 8, 0); }
+        for (const [lx, ly] of [[22, 20], [34, 20], [6, 36], [24, 36], [34, 36]]) { const x = X(lx), y = Y(ly); SR(lx, ly, 4, 3); HM(lx, ly, 4, 3, 14); R(x + 3, y + 4, 32, 24, '#20202e'); R(x, y, 32, 24, '#f2e6c8'); for (let i = 0; i < 32; i += 8) R(x + i, y, 4, 24, ['#ff6f91', '#5ab8ff', '#ffd23f', '#8dff7a'][((i / 8) + lx) % 4]); R(x + 12, y + 12, 8, 12, '#7a4a2a'); light(x + 16, y + 8, 22, '#ffd0a0'); hold(lx, ly, 4, 3, 1); }
+        poi(X(21) + 4, Y(13) + 4, 'cafe', '🍭 СЛАДОСТИ ЯРМАРКИ'); poi(X(20) + 4, Y(24), 'mission', '📞 МИССИЯ ЯРМАРКИ');
+        for (let ly = 0; ly < CT; ly++) for (let lx = 0; lx < CT; lx++) {
+          if (isTrack(lx, ly) || occ[ly * CT + lx]) continue; const x = X(lx), y = Y(ly), h = hs(lx * 7 + cell.c, ly * 3 + 2);
+          if (h < 0.05) { S(lx, ly); tree('round', x, y, hs(lx, ly)); } else if (h < 0.1) { R(x + 2, y + 3, 1, 1, ['#ff9fc4', '#fff', '#ffd23f'][lx % 3]); }
+        }
+        extras.push({ x: X(21), y: Y(17.5), a: 0 });
+      },
+      stadium() {
+        R(cell.x, cell.y, CW, CW, '#7a8a6a');
+        for (let y = 0; y < CW; y += 4) for (let x = 0; x < CW; x += 4) if (hs(x + cell.x, y + cell.y) < 0.2) R(cell.x + x + 1, cell.y + y + 1, 2, 1, '#6a7a5a');
+        markTracks();
+        for (let ly = 0; ly < CT; ly++) for (let lx = 0; lx < CT; lx++) if (isTrack(lx, ly)) { R(X(lx), Y(ly), T, T, '#3a3a4a'); if (lx === 17 && ly % 2 === 0) R(X(lx) + 3, Y(ly), 2, 4, '#e8c547'); if (ly === 17 && lx % 2 === 0) R(X(lx), Y(ly) + 3, 4, 2, '#e8c547'); }
+        const ccx = 30.5, ccy = 30.5, rx = 11.5, ry = 11;
+        for (let ly = 19; ly < 43; ly++) for (let lx = 19; lx < 43; lx++) {
+          const dx = (lx + 0.5 - ccx) / rx, dy = (ly + 0.5 - ccy) / ry, d = Math.hypot(dx, dy), x = X(lx), y = Y(ly);
+          if (d > 1.02) { if (hs(lx * 3, ly * 7) < 0.1) R(x + 2, y + 3, 1, 1, '#8a9a7a'); continue; }
+          if (d > 0.8) { if (ly < 21 && lx >= 29 && lx <= 32) { R(x, y, T, T, '#d8d8e0'); continue; } S(lx, ly); HM(lx, ly, 1, 1, 22); R(x, y, T, T, (lx + ly) % 2 ? '#c04a4a' : '#a83a3a'); if (hs(lx, ly) < 0.3) R(x + 2, y + 2, 2, 2, ['#ffd23f', '#5ab8ff', '#fff'][(lx + ly) % 3]); R(x, y + T - 1, T, 1, '#7a2a2a'); }
+          else { R(x, y, T, T, Math.floor((lx - 19) / 2) % 2 ? '#4fa84a' : '#5db858'); if (Math.abs(lx + 0.5 - ccx) < 0.5 || Math.abs(ly + 0.5 - ccy) < 0.5) R(x, y, T, 1, '#ffffff90'); }
+        }
+        disc(X(30) + 8, Y(30) + 8, 10, '#ffffff30'); light(X(30), Y(24), 70, '#fff8d0'); light(X(24), Y(30), 70, '#fff8d0'); light(X(36), Y(30), 70, '#fff8d0');
+        hold(19, 19, 24, 24, 0);
+        poi(X(27), Y(19) + 4, 'cafe', '🍔 БУФЕТ АРЕНЫ'); poi(X(8) + 4, Y(8), 'mission', '📞 МИССИЯ АРЕНЫ');
+        for (let n = 0; n < 8; n++) { const p = reserve(3, 3, 1, 2, 16); if (p) { S(p[0], p[1]); tree('round', X(p[0]), Y(p[1]), hs(p[0], p[1])); } }
+        extras.push({ x: X(17), y: Y(6), a: Math.PI / 2 });
+      },
+      drivein() {
+        R(cell.x, cell.y, CW, CW, '#8a8a7a');
+        for (let y = 0; y < CW; y += 4) for (let x = 0; x < CW; x += 4) if (hs(x + cell.x, y + cell.y) < 0.25) R(cell.x + x + 1, cell.y + y + 1, 2, 1, '#7a7a6c');
+        markTracks();
+        for (let ly = 0; ly < CT; ly++) for (let lx = 0; lx < CT; lx++) if (isTrack(lx, ly)) { R(X(lx), Y(ly), T, T, '#3a3a4a'); if (lx === 17 && ly % 2 === 0) R(X(lx) + 3, Y(ly), 2, 4, '#e8c547'); if (ly === 17 && lx % 2 === 0) R(X(lx), Y(ly) + 3, 4, 2, '#e8c547'); }
+        // огромный экран
+        { const x = X(21), y = Y(1); SR(21, 1, 20, 2); HM(21, 1, 20, 2, 60); R(x + 4, y + 6, 160, 16, '#20202e'); R(x, y, 160, 16, '#f4f4f8'); R(x + 4, y + 3, 152, 10, '#a8d8ff'); R(x + 40, y + 5, 24, 5, '#fff'); R(x + 90, y + 6, 30, 4, '#fff'); for (let i = 20; i < 160; i += 40) R(x + i, y + 16, 3, 4, '#555'); light(x + 80, y + 18, 90, '#c8e8ff'); }
+        const cols = ['#ff6f91', '#5ab8ff', '#8dff7a', '#ffd23f', '#c28bff', '#f2f2f2', '#e8453a'];
+        for (let row = 0; row < 5; row++) for (let i = 0; i < 6; i++) { const lx = 20 + i * 3 + (row % 2), ly = 6 + row * 2 + 2; if (hs(i * 5 + row, cell.c + row * 3) < 0.7) { const x = X(lx), y = Y(ly), c = cols[(i + row * 2) % cols.length]; SR(lx, ly, 2, 1); HM(lx, ly, 2, 1, 9); R(x + 1, y + 2, 16, 8, '#00000040'); R(x, y, 16, 8, c); R(x + 10, y + 1, 5, 6, '#8fd0ff'); R(x + 1, y + 1, 2, 2, '#fff8c0'); } }
+        // касса-кафе
+        { const x = X(21), y = Y(25); SR(21, 25, 5, 3); HM(21, 25, 5, 3, 16); R(x + 3, y + 4, 40, 24, '#20202e'); R(x, y, 40, 24, '#e8c8a0'); for (let i = 0; i < 40; i += 8) R(x + i, y, 4, 8, i % 16 ? '#ff6f91' : '#fff'); R(x + 14, y + 12, 12, 12, '#7a4a2a'); light(x + 20, y + 10, 30, '#ffd8a0'); poi(x + 20, y + 28, 'cafe', '🍿 ПОПКОРН-КАФЕ'); }
+        poi(X(8) + 4, Y(8), 'mission', '📞 МИССИЯ АВТОКИНО');
+        for (let ly = 0; ly < CT; ly++) for (let lx = 0; lx < CT; lx++) {
+          if (isTrack(lx, ly) || occ[ly * CT + lx]) continue; const x = X(lx), y = Y(ly), h = hs(lx * 7 + 5, ly * 3 + 1);
+          if (lx < 16 && h < 0.07) { S(lx, ly); tree('round', x, y, hs(lx, ly)); } else if (h < 0.05) { R(x + 2, y + 5, 3, 1, '#6a6a5c'); }
+        }
+        extras.push({ x: X(21), y: Y(17.5), a: 0 });
+      }
     };
     // ---- обрамление спец-локаций (они 43×43 клетки в центре большой ячейки) ----
     const RING = {
       airport: { g: '#5d7a58', s1: '#67855f', tree: 'round', p: 0.03 }, military: { g: '#4d5c46', s1: '#56664e', tree: 'pine', p: 0.1 },
       race: { g: '#4c9648', s1: '#5aa854', tree: 'round', p: 0.04 }, mall: { g: '#a9a9b8', s1: '#b4b4c4', tree: 'round', p: 0.015 },
       motel: { g: '#c8b078', s1: '#b89f68', tree: 'cactus', p: 0.012 }, park: { g: '#5db55a', s1: '#6ac566', tree: 'round', p: 0.09 },
+      fair: { g: '#6fbf68', s1: '#7ed07a', tree: 'round', p: 0.05 }, stadium: { g: '#6a8a5a', s1: '#5a7a4a', tree: 'round', p: 0.04 }, drivein: { g: '#8a8a7a', s1: '#7a7a6c', tree: 'round', p: 0.02 },
       beach: { g: '#f0dcaa', s1: '#e2c98a', tree: 'palm', p: 0.025 }, port: { g: '#8d8d9c', s1: '#9a9aa8', tree: null, p: 0 }
     };
     function ringFill(type, ox, oy) {
@@ -576,17 +673,18 @@ const World = (() => {
       pa(1, 7, 'bank', '💰 КАССА · ' + nm);
     }
     // ---- сборка ----
-    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    const gapCols = new Set();
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) for (let lx = 0; lx < CTN; lx++) if (MAP[r][c].t === 'town' ? lx % 8 < 3 : (lx >= 30 && lx <= 32)) gapCols.add(c * CTN + lx);
+    for (let r = 0; r < ROWS; r++) {
+     g = strips[r].getContext('2d'); g.setTransform(1, 0, 0, 1, 0, -rowY(r));
+     for (let c = 0; c < COLS; c++) {
       const d = MAP[r][c];
       cell = { r, c, t: d.t, name: d.name, x: c * CELL, y: rowY(r), w: CELL, h: CELL, tx0: c * CTN, ty0: r * (CTN + HW / T), lay: d.lay, seed: d.seed, pal: d.pal, mill: d.mill, nb: d.t === 'town' ? NB : 0 };
       rng = mulberry(r * 977 + c * 131 + 7); occ = new Uint8Array(CT * CT);
       if (d.t === 'town') drawTown(cell); else if (RING[d.t]) special(d.t); else gens[d.t]();
       cell.peds = PEDS[d.t === 'town' ? 'town' : d.t] || 0; cell.ani = ANIMALS[d.t] || null; cells.push(cell);
-    }
-    // трассы
-    const gapCols = new Set();
-    for (const c of cells) for (let lx = 0; lx < CTN; lx++) if (c.t === 'town' ? lx % 8 < 3 : (lx >= 30 && lx <= 32)) gapCols.add(c.tx0 + lx);
-    for (const hy of HWYS) {
+     }
+     if (r < ROWS - 1) { const hy = HWYS[r];
       R(0, hy, WPX, HW, '#34344a'); R(0, hy, WPX, 8, '#4a4a58'); R(0, hy + 7, WPX, 1, '#f2f2f2'); R(0, hy + HW - 2, WPX, 1, '#f2f2f2');
       for (const yy of [24, 64]) for (let x = 0; x < WPX; x += 24) R(x, hy + yy, 12, 2, '#f2f2f2');
       const mrow = (hy + 40) / T;
@@ -595,9 +693,11 @@ const World = (() => {
         else { R(tx * T, mrow * T, T, T, '#4a4a58'); R(tx * T + 2, mrow * T + 3, 4, 1, '#e8c547'); }
       }
       for (let x = 24; x < WPX; x += 72) { R(x, hy + 1, 1, 4, '#8a8a98'); R(x - 1, hy, 3, 1, '#ffe45c'); light(x, hy + 40, 30, '#ffe6a0'); }
+     }
     }
-    const mini = document.createElement('canvas'); mini.width = 126; mini.height = Math.round(126 * HPX / WPX);
-    const mg = mini.getContext('2d'); mg.imageSmoothingEnabled = true; mg.drawImage(canvas, 0, 0, mini.width, mini.height);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    const mini = document.createElement('canvas'); mini.width = 154; mini.height = Math.round(154 * HPX / WPX);
+    const mg = mini.getContext('2d'); mg.imageSmoothingEnabled = true; canvas.draw(mg, 0, 0, WPX, HPX, 0, 0, mini.width, mini.height);
     const cellAt = (x, y) => { for (const c of cells) if (x >= c.x && y >= c.y && x < c.x + CELL && y < c.y + CELL) return c; return null; };
     const zoneOf = (x, y) => { if (HWYS.some(h => y >= h && y < h + HW)) return 'ТРАССА'; const c = cellAt(x, y); return c ? c.name : ''; };
     const start = cells.find(c => c.name === 'СЕРДЕЧНАЯ ГАВАНЬ');

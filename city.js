@@ -19,7 +19,7 @@ const City = (() => {
   try { Object.assign(pref, JSON.parse(localStorage.getItem('nm-city')) || {}); } catch (e) { /* пусто */ }
   if (!['top', 'third', 'first'].includes(pref.view)) pref.view = 'third';
   view = pref.view;
-  const resOf = () => (view !== 'top' && pref.res === 2) ? 2 : 1;
+  const resOf = () => view !== 'top' ? (pref.res === 3 ? 3 : pref.res === 2 ? 2 : 1) : 1;
 
   const PED = ['.hhh.', '.sss.', 'ccccc', 'scccs', '.ccc.', '.ppp.'];
   const LEG = [['.p.p.'], ['..pp.']];
@@ -1106,7 +1106,7 @@ const City = (() => {
   function drawBigMap(W, H) {
     ctx.fillStyle = 'rgba(8,6,22,.94)'; ctx.fillRect(0, 0, W, H);
     const mr = mapRect(W, H);
-    ctx.drawImage(W_.canvas, 0, 0, W_.WPX, W_.HPX, mr.x, mr.y, mr.w, mr.h);
+    W_.canvas.draw(ctx, 0, 0, W_.WPX, W_.HPX, mr.x, mr.y, mr.w, mr.h);
     ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1; ctx.strokeRect(mr.x - 1, mr.y - 1, mr.w + 2, mr.h + 2);
     // маркеры СТО, банков, домов, оружеек
     for (const p of W_.pois) {
@@ -1116,10 +1116,10 @@ const City = (() => {
     // подписи ключевых локаций
     ctx.font = 'bold 6px monospace'; ctx.textBaseline = 'top';
     for (const c of W_.cells) {
-      if (['town', 'airport', 'military', 'race', 'mall', 'park', 'port'].includes(c.t)) {
+      if (['town', 'airport', 'military', 'port', 'stadium', 'fair'].includes(c.t)) {
         const cx = Math.round(mr.x + (c.x + c.w / 2) / W_.WPX * mr.w);
         const cy = Math.round(mr.y + (c.y + c.h / 2) / W_.HPX * mr.h);
-        const nm = c.name.split(' ')[0].slice(0, 5);
+        const nm = c.name.split(' ')[0].slice(0, 4);
         ctx.fillStyle = 'rgba(10,8,28,.72)'; ctx.fillRect(cx - nm.length * 2 - 2, cy - 4, nm.length * 4 + 4, 8);
         ctx.fillStyle = '#fff'; ctx.fillText(nm, cx - nm.length * 2, cy - 3);
       }
@@ -1154,7 +1154,7 @@ const City = (() => {
     const vis = (x, y) => !v3 && x - camX > -26 && x - camX < W + 26 && y - camY > -26 && y - camY < H + 26;
     ctx.save(); ctx.translate(sx, sy);
     if (v3) { ctx.setTransform(1, 0, 0, 1, Math.round(sx * RES), Math.round(sy * RES)); City3D.render(ctx, W * RES, H * RES, scn); } else {
-    ctx.drawImage(W_.canvas, camX, camY, W, H, 0, 0, W, H);
+    W_.canvas.draw(ctx, camX, camY, W, H, 0, 0, W, H);
 
     // точки взаимодействия
     const pulse = 5 + Math.sin(tick / 7) * 1.5;
@@ -1307,9 +1307,9 @@ const City = (() => {
     for (let n = 0; acc >= 16.67 && n < 6; n++) { stepAll(); acc -= 16.67; }
     const t0 = performance.now(); draw();
     // авто-экономия: если 3D в 2× тормозит, переключаемся на обычное разрешение
-    if (RES === 2) {
+    if (RES >= 2) {
       frameMs = frameMs * 0.95 + (performance.now() - t0) * 0.05;
-      if (frameMs > 24 && ++slowN > 90) { pref.res = 1; try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ } resizeCv(); renderOpts(); banner = { s: 'РЕЖИМ ЭКОНОМИИ (1×)', t: 150 }; }
+      if (frameMs > (RES === 3 ? 30 : 24) && ++slowN > 90) { pref.res = RES - 1; frameMs = 0; slowN = 0; try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ } resizeCv(); renderOpts(); banner = { s: 'РЕЖИМ ЭКОНОМИИ (' + pref.res + '×)', t: 150 }; }
     } else slowN = 0;
   }
 
@@ -1437,7 +1437,7 @@ const City = (() => {
   const cycleView = () => setView(view === 'third' ? 'first' : view === 'first' ? 'top' : 'third');
   function renderOpts() {
     const o = document.getElementById('cityCtl');
-    if (o) o.innerHTML = `<p class="muted">Вид</p><div class="chips"><button class="btn ${view === 'third' ? 'primary' : ''}" data-act="cityView" data-v="third">🎥 От 3 лица</button><button class="btn ${view === 'first' ? 'primary' : ''}" data-act="cityView" data-v="first">👁 От 1 лица</button><button class="btn ${view === 'top' ? 'primary' : ''}" data-act="cityView" data-v="top">🗺 Сверху</button></div><p class="muted">Графика 3D</p><div class="chips"><button class="btn ${pref.res === 2 ? 'primary' : ''}" data-act="cityRes" data-v="2">✨ Чёткая 2×</button><button class="btn ${pref.res !== 2 ? 'primary' : ''}" data-act="cityRes" data-v="1">⚡ Обычная</button></div><p class="muted">Управление</p><div class="chips"><button class="btn ${pref.ctl !== 'dpad' ? 'primary' : ''}" data-act="cityCtl" data-v="stick">🕹 Джойстик</button><button class="btn ${pref.ctl === 'dpad' ? 'primary' : ''}" data-act="cityCtl" data-v="dpad">⬛ Кнопки</button><button class="btn ${pref.drive !== 'classic' ? 'primary' : ''}" data-act="cityDrive" data-v="easy">🚗 Авто: как пешком</button><button class="btn ${pref.drive === 'classic' ? 'primary' : ''}" data-act="cityDrive" data-v="classic">🎡 Авто: руль</button><button class="btn" data-act="cityFs">⛶ Горизонтальный экран</button></div>`;
+    if (o) o.innerHTML = `<p class="muted">Вид</p><div class="chips"><button class="btn ${view === 'third' ? 'primary' : ''}" data-act="cityView" data-v="third">🎥 От 3 лица</button><button class="btn ${view === 'first' ? 'primary' : ''}" data-act="cityView" data-v="first">👁 От 1 лица</button><button class="btn ${view === 'top' ? 'primary' : ''}" data-act="cityView" data-v="top">🗺 Сверху</button></div><p class="muted">Графика 3D</p><div class="chips"><button class="btn ${pref.res === 3 ? 'primary' : ''}" data-act="cityRes" data-v="3">💎 Ультра 3×</button><button class="btn ${pref.res === 2 ? 'primary' : ''}" data-act="cityRes" data-v="2">✨ Чёткая 2×</button><button class="btn ${pref.res !== 2 && pref.res !== 3 ? 'primary' : ''}" data-act="cityRes" data-v="1">⚡ Обычная</button></div><p class="muted">Управление</p><div class="chips"><button class="btn ${pref.ctl !== 'dpad' ? 'primary' : ''}" data-act="cityCtl" data-v="stick">🕹 Джойстик</button><button class="btn ${pref.ctl === 'dpad' ? 'primary' : ''}" data-act="cityCtl" data-v="dpad">⬛ Кнопки</button><button class="btn ${pref.drive !== 'classic' ? 'primary' : ''}" data-act="cityDrive" data-v="easy">🚗 Авто: как пешком</button><button class="btn ${pref.drive === 'classic' ? 'primary' : ''}" data-act="cityDrive" data-v="classic">🎡 Авто: руль</button><button class="btn" data-act="cityFs">⛶ Горизонтальный экран</button></div>`;
   }
   function titleScreen() {
     state = 'title';
@@ -1484,7 +1484,7 @@ const City = (() => {
     isFs: () => fs,
     exitFs: () => { if (mapOpen) { mapOpen = false; return true; } if (fs) { setFs(false); return true; } return false; },
     view: v => setView(v),
-    res: v => { pref.res = v === '1' || v === 1 ? 1 : 2; slowN = 0; frameMs = 0; try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ } resizeCv(); renderOpts(); },
+    res: v => { pref.res = v === '1' || v === 1 ? 1 : (v === '3' || v === 3 ? 3 : 2); slowN = 0; frameMs = 0; try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ } resizeCv(); renderOpts(); },
     ctl: v => { pref.ctl = v === 'dpad' ? 'dpad' : 'stick'; try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ } renderPad(); },
     drive: v => { pref.drive = v === 'classic' ? 'classic' : 'easy'; try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ } renderPad(); },
     debug: () => ({ view, state, me, veh, traffic, cars, cops, ems, peds, animals, bullets, items, barrels, stats, wrecks, clock, wanted, money, mission, rampage, weather, houses, tune, world: W_, solidAt, slowAt, waterAt }),

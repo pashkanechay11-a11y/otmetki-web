@@ -16,13 +16,12 @@ const City3D = (() => {
 
   function prep(W_) {
     if (tex && tex.src === W_.canvas) return;
-    let c = W_.canvas, sh = 0;
-    if (c.width * c.height > 9e6) { // огромный мир: текстура пола вдвое мельче (экономия памяти)
-      const h = document.createElement('canvas'); h.width = c.width >> 1; h.height = c.height >> 1;
-      const hx = h.getContext('2d'); hx.imageSmoothingEnabled = false; hx.drawImage(c, 0, 0, h.width, h.height); sh = 1; c = h;
-    }
-    const id = c.getContext('2d').getImageData(0, 0, c.width, c.height);
-    tex = { src: W_.canvas, u32: new Uint32Array(id.data.buffer), w: c.width, h: c.height, sh, fw: W_.canvas.width, fh: W_.canvas.height };
+    // текстура пола: вдвое мельче (карта огромная), собирается из полос
+    const sh = 1, cw = W_.canvas.width >> 1, ch = W_.canvas.height >> 1;
+    const h = document.createElement('canvas'); h.width = cw; h.height = ch;
+    const hx = h.getContext('2d'); hx.imageSmoothingEnabled = false; W_.canvas.draw(hx, 0, 0, W_.canvas.width, W_.canvas.height, 0, 0, cw, ch);
+    const id = hx.getImageData(0, 0, cw, ch);
+    tex = { src: W_.canvas, u32: new Uint32Array(id.data.buffer), w: cw, h: ch, sh, fw: W_.canvas.width, fh: W_.canvas.height };
     hcache = new Uint8Array(W_.WT * W_.HT); kcache = new Uint8Array(W_.WT * W_.HT); wcol = new Uint32Array(W_.WT * W_.HT);
   }
   function setupBuf(W, H) {

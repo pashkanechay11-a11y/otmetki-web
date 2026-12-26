@@ -13,13 +13,14 @@ const City = (() => {
   let weather = 'clear', weatherT = 1800, lightning = 0;
   const keys = { left: false, right: false, up: false, down: false, fire: false, boost: false, ax: 0, ay: 0 };
   let act = false, swap = false;
-  let pref = { ctl: 'stick', drive: 'easy', view: 'third', res: 2 };
-  let RES = 1, hurtFx = 0, slowN = 0, frameMs = 0;
+  let pref = { ctl: 'stick', drive: 'easy', view: 'third', res: 2, v5: 0 };
+  let RES = 1, hurtFx = 0, slowN = 0, frameMs = 0, autoRes = 2, fastN = 0, lookY = 0, lookP = 0;
   let view = 'third', look = null;
   try { Object.assign(pref, JSON.parse(localStorage.getItem('nm-city')) || {}); } catch (e) { /* пусто */ }
+  if (!pref.v5) { pref.v5 = 1; pref.res = 2; } // раньше игра сама понижала качество — теперь выбор остаётся за игроком
   if (!['top', 'third', 'first'].includes(pref.view)) pref.view = 'third';
   view = pref.view;
-  const resOf = () => view !== 'top' ? (pref.res === 3 ? 3 : pref.res === 2 ? 2 : 1) : 1;
+  const resOf = () => view === 'top' ? 1 : pref.res === 'auto' ? autoRes : clamp(+pref.res || 2, 1, 4);
 
   const PED = ['.hhh.', '.sss.', 'ccccc', 'scccs', '.ccc.', '.ppp.'];
   const LEG = [['.p.p.'], ['..pp.']];
@@ -72,27 +73,38 @@ const City = (() => {
   const vw = () => fs ? 320 : K().W;
   const vh = () => K().H;
 
-  // ---- сохранение прогресса ----
-  function saveProgress() {
+  // ---- сохранение прогресса (автосохранение + «Продолжить» / «Новая игра») ----
+  const SAVE2 = 'nm-city-save-v2';
+  let story = { ch: 0, step: 0, done: false, intro: -1 }, quest = null, dlg = null, played = 0, saveFlash = 0, chapGap = 0;
+  const readSave = () => { try { const s = JSON.parse(localStorage.getItem(SAVE2) || 'null'); return s && s.v === 2 ? s : null; } catch (e) { return null; } };
+  function saveProgress(flash) {
+    if (!me || state === 'title') return;
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify({
-        money, invW: me.invW, wpn: me.wpn, arm: me.arm, stats, houses, tune
+      const inVeh = veh && !veh.dead;
+      localStorage.setItem(SAVE2, JSON.stringify({
+        v: 2, t: Date.now(), money, invW: me.invW, wpn: me.wpn, arm: me.arm, hp: me.hp, stats, houses, tune, clock, played,
+        pos: { x: Math.round(me.x), y: Math.round(me.y), a: me.a }, story, car: inVeh ? { cls: veh.cls } : null
       }));
+      if (flash) saveFlash = 90;
     } catch (e) { /* ок */ }
   }
   function loadProgress() {
-    try {
-      const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
-      if (!s) return;
-      if (typeof s.money === 'number') money = s.money;
-      if (s.invW) Object.assign(me.invW, s.invW);
-      if (s.wpn && me.invW[s.wpn] > 0) me.wpn = s.wpn;
-      if (typeof s.arm === 'number') me.arm = clamp(s.arm, 0, 5);
-      if (s.stats) Object.assign(stats, s.stats);
-      if (Array.isArray(s.houses)) houses = s.houses;
-      if (s.tune) Object.assign(tune, s.tune);
-    } catch (e) { /* ок */ }
+    const s = readSave(); if (!s) return false;
+    if (typeof s.money === 'number') money = s.money;
+    if (s.invW) Object.assign(me.invW, s.invW);
+    if (s.wpn && me.invW[s.wpn] > 0) me.wpn = s.wpn;
+    if (typeof s.arm === 'number') me.arm = clamp(s.arm, 0, 5);
+    if (typeof s.hp === 'number') me.hp = clamp(s.hp, 1, 5);
+    if (s.stats) Object.assign(stats, s.stats);
+    if (Array.isArray(s.houses)) houses = s.houses;
+    if (s.tune) Object.assign(tune, s.tune);
+    if (typeof s.clock === 'number') clock = s.clock;
+    if (typeof s.played === 'number') played = s.played;
+    if (s.story) story = Object.assign({ ch: 0, step: 0, done: false, intro: -1 }, s.story);
+    if (s.pos && s.pos.x > 0 && s.pos.x < W_.WPX && s.pos.y > 0 && s.pos.y < W_.HPX && !blockedR(s.pos.x, s.pos.y, 3)) { me.x = s.pos.x; me.y = s.pos.y; me.a = s.pos.a || 0; }
+    return true;
   }
+  const wipeSave = () => { try { localStorage.removeItem(SAVE2); localStorage.removeItem(SAVE_KEY); } catch (e) { /* ок */ } };
 
   // ---- мир ----
   const solidAt = (x, y) => { const tx = Math.floor(x / T), ty = Math.floor(y / T); return tx < 0 || ty < 0 || tx >= W_.WT || ty >= W_.HT || W_.solid[ty * W_.WT + tx] === 1; };
@@ -168,16 +180,16 @@ const City = (() => {
   function addItem(kind, pos) { const s = pos || anySpot(40, me); items.push({ x: s.x, y: s.y, kind, t: Math.random() * 6 }); }
   const maxNitro = () => 100 + tune.nitro * 50;
 
-  function reset() {
+  function reset(fresh) {
     K().useLayout();
     initCarPals();
-    W_ = World.build(K());
-    MINI_H = Math.round(MINI_W * W_.HPX / W_.WPX);
+    if (!W_) { W_ = World.build(K()); MINI_H = Math.round(MINI_W * W_.HPX / W_.WPX); }
+    quest = null; dlg = null;
     const th = K().store.theme; clock = th === 'night' ? 22.5 : th === 'sunset' ? 18 : 9;
     me = { x: W_.start.x, y: W_.start.y, hp: 5, arm: 2, a: 0, wpn: 'pistol', invW: { pistol: 18, shotgun: 0, smg: 0, rpg: 0 }, cd: 0, inv: 0, ph: 0 };
     stats = { boom: 0, ko: 0, mis: 0 };
-    money = 100; houses = []; tune = { turbo: 0, armor: 0, nitro: 0 };
-    loadProgress();
+    money = 100; houses = []; tune = { turbo: 0, armor: 0, nitro: 0 }; story = { ch: 0, step: 0, done: false, intro: -1 }; played = 0; chapGap = 0;
+    if (!fresh) loadProgress();
     homePos = W_.start;
     if (houses.length) {
       const hp = W_.pois.find(p => p.type === 'house' && houses.includes(p.label));
@@ -476,6 +488,125 @@ const City = (() => {
     mission = null;
   }
 
+  // ---- СЮЖЕТ: «КОЛЬЦО НА ЗАКАТЕ» ----
+  // шаг: goto (дойти / доехать), boom (взорвать машины), chase (догнать и уничтожить курьера),
+  // escape (оторваться от погони), race (проехать чекпоинты на время)
+  const WHO = { you: ['ТЫ', '#8fd0ff'], max: ['МАКС · МЕХАНИК', '#ffd23f'], kot: ['КОТ · ИНФОРМАТОР', '#8dff7a'], don: ['ДОН КАШТАН', '#ff6f91'], she: ['СОЛНЫШКО ♥', '#ff9fd0'], tel: ['', '#ffffff'] };
+  const CHAPTERS = [
+    { t: 'УТРО В ГАВАНИ', intro: [['tel', 'Сегодня особенный день: на закате ты хочешь сделать предложение на Лунном берегу.'], ['max', 'Алло! Беда... Каштан со своими угнал твою тачку. А кольцо лежало в бардачке!'], ['you', 'Что?! Только не сегодня...'], ['max', 'Дуй ко мне в гараж, в Сердечной гавани. Придумаем, как вернуть.']],
+      steps: [{ k: 'goto', place: ['СЕРДЕЧНАЯ ГАВАНЬ', 'garage'], txt: 'Найди Макса в гараже (Сердечная гавань)' }],
+      done: [['max', 'Слушай внимательно: Каштан держит людей по всей округе. Кольцо у него. Начнём с колёс.']], reward: 100 },
+    { t: 'КОЛЁСА', intro: [['max', 'Без машины тут никуда. Возьми любую (кнопка E у машины) и встретимся у торгового центра.']],
+      steps: [{ k: 'goto', place: ['ТОРГОВЫЙ ЦЕНТР', null], car: true, txt: 'Доедь на машине до торгового центра' }],
+      done: [['max', 'Отлично! Теперь тебе нужен Кот — он в Старом городе, в кафе. Он знает, где Каштан прячет вещи.']], reward: 150 },
+    { t: 'КОТ ЗНАЕТ ВСЁ', intro: [['max', 'Старый город, кафе. Кот не любит гостей, но любит деньги — у тебя они есть.']],
+      steps: [{ k: 'goto', place: ['СТАРЫЙ ГОРОД', 'cafe'], txt: 'Встреться с Котом (кафе, Старый город)' }],
+      done: [['kot', 'Каштан хранит добычу на старом карьере. Его люди ездят на чёрных внедорожниках.'], ['kot', 'Разнеси их — и он сам к тебе выйдет. Только не попадись копам!']], reward: 200 },
+    { t: 'ЗАЧИСТКА НА КАРЬЕРЕ', intro: [['you', 'Карьер... Ладно. Кольцо важнее.']],
+      steps: [{ k: 'goto', place: ['КАРЬЕР', null], txt: 'Отправляйся на Карьер' }, { k: 'boom', n: 3, txt: 'Взорви 3 машины банды' }],
+      done: [['don', '(по рации) Ты испортил мне утро, малыш. Хочешь кольцо — обгони моего гонщика на автодроме.']], reward: 300 },
+    { t: 'ГОНКА С КАШТАНОМ', intro: [['don', 'Автодром. Четыре чекпоинта. Проиграешь — кольцо улетит в залив.']],
+      steps: [{ k: 'race', places: [['АВТОДРОМ', null], ['ВЕТРЯНАЯ МЕЛЬНИЦА', null], ['ЛУННЫЙ БЕРЕГ', null], ['АВТОДРОМ', null]], time: 160, car: true, txt: 'Проедь все чекпоинты на машине' }],
+      done: [['don', 'Хм, неплохо. Но я не из тех, кто играет честно...']], reward: 400 },
+    { t: 'КУРЬЕР', intro: [['kot', 'Каштан отправил кольцо курьером! Серая машина по Золотой миле. Догони и останови!']],
+      steps: [{ k: 'goto', place: ['ЗОЛОТАЯ МИЛЯ', null], txt: 'Езжай в Золотую милю' }, { k: 'chase', txt: 'Останови машину курьера' }],
+      done: [['you', 'Пусто!.. Это была приманка. Кольцо в Форте.']], reward: 500 },
+    { t: 'ФОРТ', intro: [['max', 'Форт — крепость Каштана. Как только войдёшь, поднимется тревога. Заберёшь кольцо — и бегом!']],
+      steps: [{ k: 'goto', place: ['ФОРТ', null], heat: 3, txt: 'Проникни в Форт и забери кольцо' }, { k: 'escape', txt: 'ОТОРВИСЬ ОТ ПОГОНИ!' }],
+      done: [['you', 'Кольцо у меня! Каштан остался с носом.'], ['max', 'Лети на закат, герой! Успеешь!']], reward: 800 },
+    { t: 'ЗАКАТ', intro: [['she', '(сообщение) Я у моря, на Лунном берегу. Ты скоро? Тут так красиво...'], ['you', 'Уже еду!']],
+      steps: [{ k: 'goto', place: ['ЛУННЫЙ БЕРЕГ', 'cafe'], car: false, txt: 'Доберись до Лунного берега до заката' }],
+      done: [['you', 'Солнышко... я хотел спросить кое-что важное.'], ['she', 'Да! Тысячу раз ДА! ♥'], ['tel', 'Конец истории. Город — твой: миссии, гонки и приключения продолжаются!']], reward: 2000 }
+  ];
+  function placePos(pl) {
+    const ci = W_.cells.findIndex(c => c.name === pl[0]); const c = W_.cells[ci >= 0 ? ci : 0];
+    const inCell = p => p.x >= c.x && p.x < c.x + c.w && p.y >= c.y && p.y < c.y + c.h;
+    const ps = W_.pois.filter(inCell);
+    let p = pl[1] && ps.find(q => q.type === pl[1]);
+    if (!p) p = ps.find(q => q.type === 'mission') || ps.find(q => q.type === 'cafe') || ps[0];
+    if (p) return { x: p.x, y: p.y + 10, ci: ci >= 0 ? ci : 0 };
+    const sp = spot(c, 0); return { x: sp ? sp.x : c.x + c.w / 2, y: sp ? sp.y : c.y + c.h / 2, ci: ci >= 0 ? ci : 0 };
+  }
+  function showDialog(lines, after) {
+    dlg = { lines, i: 0, after }; state = 'dialog'; release(); renderDialog();
+  }
+  function renderDialog() {
+    const l = dlg.lines[dlg.i], w = WHO[l[0]] || WHO.tel;
+    over.innerHTML = `<div class="city-dlg"><div class="dlg-ch">${CHAPTERS[Math.min(story.ch, CHAPTERS.length - 1)].t}</div>${w[0] ? `<div class="dlg-who" style="color:${w[1]}">${w[0]}</div>` : ''}<p class="dlg-txt">${l[1]}</p><button class="arcbtn" data-act="cityNext">${dlg.i < dlg.lines.length - 1 ? 'ДАЛЬШЕ ▶' : 'ОК'}</button></div>`;
+    over.hidden = false; K().beep(520 + dlg.i * 40, 0.04, 'square', 0.03);
+  }
+  function nextDialog() {
+    if (state !== 'dialog' || !dlg) return;
+    if (++dlg.i < dlg.lines.length) { renderDialog(); return; }
+    const f = dlg.after; dlg = null; state = 'play'; over.hidden = true; if (f) f();
+  }
+  function resumeStory() {
+    if (story.done || story.ch >= CHAPTERS.length) return;
+    if (story.intro === story.ch) beginStep(); else startChapter();
+  }
+  function beginStep() {
+    const ch = CHAPTERS[story.ch]; if (!ch) { quest = null; return; }
+    const st = ch.steps[story.step]; if (!st) { quest = null; return; }
+    quest = { st, title: '📖 ' + (story.ch + 1) + '/' + CHAPTERS.length + ' ' + st.txt, tx: me.x, ty: me.y, t: st.time ? st.time * 60 : 0, base: stats.boom, idx: 0, had: false };
+    if (st.k === 'goto') { const p = placePos(st.place); quest.tx = p.x; quest.ty = p.y; }
+    else if (st.k === 'race') { quest.pts = st.places.map(placePos); quest.tx = quest.pts[0].x; quest.ty = quest.pts[0].y; }
+    else if (st.k === 'chase') {
+      let car = null; const ci = W_.cells.findIndex(c => c.name === 'ЗОЛОТАЯ МИЛЯ');
+      for (let n = 0; n < 12 && !car; n++) car = newTownCar(ci < 0 ? 0 : ci);
+      if (car) { car.hp = 6; car.cls = 'sport'; car.quest = true; traffic.push(car); quest.car = car; }
+    } else if (st.k === 'escape') { quest.had = wanted >= 1; }
+    if (story.ch === 7 && story.step === 0) clock = 17.2; // последний рывок — на закате
+  }
+  function startChapter() {
+    if (story.done || story.ch >= CHAPTERS.length) { quest = null; return; }
+    const ch = CHAPTERS[story.ch];
+    story.intro = story.ch;
+    showDialog(ch.intro, () => { beginStep(); saveProgress(true); });
+  }
+  function questDone() {
+    const ch = CHAPTERS[story.ch], st = ch.steps[story.step];
+    if (st && st.heat) { addHeat(st.heat); wanted = Math.max(wanted, st.heat); wantedT = 0; }
+    story.step++;
+    if (story.step < ch.steps.length) { banner = { s: '✔ ' + st.txt, t: 100 }; beginStep(); saveProgress(); return; }
+    // глава закончена
+    quest = null; money += ch.reward; stats.mis++;
+    const last = story.ch >= CHAPTERS.length - 1;
+    showDialog(ch.done.concat([['tel', '+$' + ch.reward + (last ? ' · ТЫ ПРОШЁЛ СЮЖЕТ!' : ' · глава пройдена')]]), () => {
+      story.ch++; story.step = 0; if (last) { story.done = true; banner = { s: '🏆 СЮЖЕТ ПРОЙДЕН', t: 240 }; } saveProgress(true);
+      if (!story.done) chapGap = 150;
+    });
+  }
+  function stepQuest() {
+    if (!quest) return;
+    const st = quest.st;
+    if (st.k === 'goto' || st.k === 'race') {
+      if (quest.t > 0 && --quest.t <= 0) { banner = { s: '⏱ НЕ УСПЕЛ — ПОПРОБУЙ ЕЩЁ РАЗ', t: 140 }; beginStep(); return; }
+      if (Math.hypot(me.x - quest.tx, me.y - quest.ty) < (st.k === 'race' ? 26 : 22)) {
+        if (st.car && !veh) { if (tick % 45 === 0) pops.push({ x: me.x, y: me.y - 10, t: 35, s: 'НУЖНА МАШИНА!' }); return; }
+        if (st.k === 'race') {
+          quest.idx++; K().beep(780, 0.07, 'square', 0.04, 1100);
+          if (quest.idx >= quest.pts.length) { questDone(); return; }
+          quest.tx = quest.pts[quest.idx].x; quest.ty = quest.pts[quest.idx].y;
+          quest.title = '📖 ' + (story.ch + 1) + '/' + CHAPTERS.length + ' Чекпоинт ' + (quest.idx + 1) + '/' + quest.pts.length;
+          pops.push({ x: me.x, y: me.y - 10, t: 40, s: 'ЧЕКПОИНТ!' });
+        } else questDone();
+      }
+    } else if (st.k === 'boom') {
+      const d = stats.boom - quest.base; quest.title = '📖 ' + st.txt + ' (' + Math.min(d, st.n) + '/' + st.n + ')';
+      const t = cars.concat(traffic).filter(c => c.hp > 0).sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0];
+      if (t) { quest.tx = t.x; quest.ty = t.y; }
+      if (d >= st.n) questDone();
+    } else if (st.k === 'chase') {
+      const c = quest.car;
+      if (!c || !traffic.includes(c) || c.hp <= 0) { if (c && c.hp <= 0) { questDone(); return; } beginStep(); return; }
+      quest.tx = c.x; quest.ty = c.y;
+    } else if (st.k === 'escape') {
+      if (wanted >= 1) quest.had = true;
+      if (quest.had && wanted < 0.5) questDone();
+      else { quest.tx = homePos.x; quest.ty = homePos.y; }
+    }
+  }
+
   // ---- точки взаимодействия (СТО/тюнинг, Оружейка, Кафе, Заправка, Банк, Дом, Безумие, Миссия) ----
   function nearPoi() {
     let best = null, bd = 22;
@@ -742,13 +873,24 @@ const City = (() => {
       }
       if (Math.abs(v.v) < 0.02) v.v = 0;
     } else {
-      const steer = clamp(dx, -1, 1), gas = keys.up || keys.ay < -0.3, brake = keys.down || keys.ay > 0.3;
-      if (gas) v.v += boosting ? 0.1 : 0.055; else if (brake) v.v -= 0.08; else v.v *= slick;
-      v.v = clamp(v.v * 0.995, -0.75, max); if (Math.abs(v.v) < 0.01) v.v = 0;
-      v.a += steer * 0.055 * clamp(v.v / 0.9, -1, 1);
+      // реалистичная модель: руль с инерцией, поворот зависит от скорости, инерция и занос
+      const want = clamp(dx, -1, 1), gas = keys.up || keys.ay < -0.3, brake = keys.down || keys.ay > 0.3;
+      v.sa = (v.sa || 0) + (want - (v.sa || 0)) * (Math.abs(want) > 0.05 ? 0.14 : 0.22);
+      const sp = Math.abs(v.v), rain = weather === 'rain' && !isBoat && !isHeli;
+      if (gas) { const pw = boosting ? 0.1 : 0.062; v.v += pw * Math.max(0.08, 1 - Math.max(0, v.v) / (max * 1.05)); }
+      else if (brake) { if (v.v > 0.04) v.v -= 0.085 + sp * 0.03; else v.v -= 0.035 * Math.max(0.1, 1 - Math.abs(v.v) / 0.55); }
+      else v.v *= (isBoat || isHeli) ? 0.985 : 0.989 - (slowAt(v.x, v.y) ? 0.01 : 0);
+      v.v = clamp(v.v, -0.55, max); if (Math.abs(v.v) < 0.008 && !gas && !brake) v.v = 0;
+      const lock = 0.66 / (1 + sp * 1.25), dA = v.v * Math.tan(v.sa * lock) / (isTank ? 12 : 9);
+      v.a += dA;
+      // занос: направление движения отстаёт от направления кузова
+      const grip = (rain ? 0.86 : 0.93) - (brake && sp > 0.55 ? 0.16 : 0) - (boosting ? 0.04 : 0);
+      v.sl = ((v.sl || 0) - dA * (1 - grip) * 6) * (grip + (1 - grip) * 0.35); v.sl = clamp(v.sl, -0.9, 0.9);
+      if (Math.abs(v.sl) > 0.25 && sp > 0.5) { v.v *= 0.996; if (tick % 3 === 0) puff(v.x - Math.cos(v.a) * 5, v.y - Math.sin(v.a) * 5, 1, ['#d8d8d8', '#aaaaaa'], 0.5, 12); }
     }
 
-    const nx = v.x + Math.cos(v.a) * v.v, ny = v.y + Math.sin(v.a) * v.v; let hit = false;
+    const ma = v.a + (v.sl || 0);
+    const nx = v.x + Math.cos(ma) * v.v, ny = v.y + Math.sin(ma) * v.v; let hit = false;
     if (isHeli) {
       v.x = clamp(nx, 12, W_.WPX - 12); v.y = clamp(ny, 12, W_.HPX - 12);
     } else if (isBoat) {
@@ -910,6 +1052,7 @@ const City = (() => {
     c.x += f * c.sp; if (c.x > W_.WPX + 16) c.x = -16; if (c.x < -16) c.x = W_.WPX + 16;
   }
   function stepAll() {
+    if (!look || !look.moved) { lookY *= veh ? 0.9 : 1; lookP *= 0.94; if (Math.abs(lookY) < 0.01) lookY = 0; if (Math.abs(lookP) < 0.004) lookP = 0; }
     tick++;
     clock = (clock + 1 / 900) % 24;
     if (fs && fsHideT > 0 && --fsHideT === 0) document.body.classList.add('fs-hide');
@@ -920,6 +1063,8 @@ const City = (() => {
     if (state !== 'play') return;
     if (veh) moveVeh(); else moveFoot();
     if (keys.fire) shoot();
+    played++; if (quest) stepQuest(); if (chapGap > 0 && --chapGap === 0 && !quest && !story.done) startChapter();
+    if (saveFlash > 0) saveFlash--;
     // пассивный доход от купленных домов
     if (houses.length && ++incomeT >= 1500) {
       incomeT = 0; const inc = houses.length * 25; money += inc; saveProgress();
@@ -1072,7 +1217,7 @@ const City = (() => {
   function scene3() {
     const rgb = todColor(clock), dark = 1 - (rgb[0] + rgb[1] + rgb[2]) / 765;
     return { me, veh, mode: view, tick, W_, dark, clock, weather, boost: !!(veh && keys.boost && nitro > 1), hurt: hurtFx, cars, traffic, cops, ems, wrecks, peds, animals, items, barrels, bullets, fx, booms, houses, mission, waypoint,
-      firing: keys.fire, steer: (keys.right ? 1 : 0) - (keys.left ? 1 : 0) + keys.ax, pal: { burnt },
+      firing: keys.fire, steer: veh && veh.sa !== undefined ? veh.sa : (keys.right ? 1 : 0) - (keys.left ? 1 : 0) + keys.ax, look: { y: lookY, p: lookP }, speed: veh ? Math.abs(veh.v) : 0, slip: veh ? (veh.sl || 0) : 0, pal: { burnt },
       D: { PED, LEG, LYING, AN, HEART: K().HEART, ITEM_ICO, POI_COL, POI_SYM } };
   }
   function edgeArrow(tx, ty, col, W, H) {
@@ -1129,6 +1274,7 @@ const City = (() => {
       const wx = Math.round(mr.x + waypoint.x / W_.WPX * mr.w), wy = Math.round(mr.y + waypoint.y / W_.HPX * mr.h);
       ctx.strokeStyle = '#00e5ff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(wx, wy, 4, 0, 6.29); ctx.stroke();
     }
+    if (quest) { const qx = Math.round(mr.x + quest.tx / W_.WPX * mr.w), qy = Math.round(mr.y + quest.ty / W_.HPX * mr.h); ctx.fillStyle = '#ff4fa0'; ctx.fillRect(qx - 3, qy - 3, 6, 6); ctx.fillStyle = '#fff'; ctx.fillRect(qx - 1, qy - 1, 2, 2); }
     if (mission) {
       const mx = Math.round(mr.x + mission.tx / W_.WPX * mr.w), my = Math.round(mr.y + mission.ty / W_.HPX * mr.h);
       ctx.fillStyle = '#ffd23f'; ctx.fillRect(mx - 2, my - 2, 4, 4);
@@ -1164,6 +1310,7 @@ const City = (() => {
       ctx.fillStyle = 'rgba(10,8,30,.72)'; ctx.fillRect(px - 3, py - 4, 7, 8);
       ctx.fillStyle = col; ctx.font = 'bold 7px monospace'; ctx.textBaseline = 'top'; ctx.fillText(POI_SYM[p.type], px - 2, py - 3);
     }
+    if (quest && vis(quest.tx, quest.ty)) { ctx.strokeStyle = '#ff4fa0'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(Math.round(quest.tx - camX), Math.round(quest.ty - camY), 10 + Math.sin(tick / 4) * 2, 0, 6.29); ctx.stroke(); }
     if (mission && vis(mission.tx, mission.ty)) {
       ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(Math.round(mission.tx - camX), Math.round(mission.ty - camY), 8 + Math.sin(tick / 5) * 2, 0, 6.29); ctx.stroke();
     }
@@ -1237,8 +1384,8 @@ const City = (() => {
     }
 
     // стрелки навигации (миссия и GPS-маркер)
-    if (v3) { if (mission) edgeArrow(mission.tx, mission.ty, '#ffd23f', W, H); if (waypoint) edgeArrow(waypoint.x, waypoint.y, '#00e5ff', W, H); }
-    else { if (mission) drawArrowTo(mission.tx, mission.ty, '#ffd23f', W, H); if (waypoint) drawArrowTo(waypoint.x, waypoint.y, '#00e5ff', W, H); }
+    if (v3) { if (quest) edgeArrow(quest.tx, quest.ty, '#ff4fa0', W, H); if (mission) edgeArrow(mission.tx, mission.ty, '#ffd23f', W, H); if (waypoint) edgeArrow(waypoint.x, waypoint.y, '#00e5ff', W, H); }
+    else { if (quest) drawArrowTo(quest.tx, quest.ty, '#ff4fa0', W, H); if (mission) drawArrowTo(mission.tx, mission.ty, '#ffd23f', W, H); if (waypoint) drawArrowTo(waypoint.x, waypoint.y, '#00e5ff', W, H); }
 
     // HUD
     ctx.font = 'bold 8px monospace'; ctx.textBaseline = 'top';
@@ -1273,6 +1420,11 @@ const City = (() => {
       ctx.fillStyle = 'rgba(10,8,30,.82)'; ctx.fillRect(2, veh ? 20 : 14, txt.length * 5 + 8, 10);
       ctx.fillStyle = '#ffd23f'; ctx.fillText(txt, 5, veh ? 21 : 15);
     }
+    if (quest) {
+      const txt = quest.title + (quest.t > 0 ? ' · ' + Math.ceil(quest.t / 60) + 'с' : ''), qy = (veh ? 20 : 14) + ((rampage || mission) ? 11 : 0), tw = Math.min(W - 8, txt.length * 5 + 8);
+      ctx.fillStyle = 'rgba(90,10,60,.88)'; ctx.fillRect(2, qy, tw, 10); ctx.fillStyle = '#ffd0ea'; ctx.fillText(txt.slice(0, Math.floor((tw - 8) / 5)), 5, qy + 1);
+    }
+    if (saveFlash > 0) { ctx.globalAlpha = Math.min(1, saveFlash / 20); ctx.fillStyle = '#8dff7a'; ctx.fillText('💾', W - 12, 15); ctx.globalAlpha = 1; }
     if (banner) { const al = Math.min(1, banner.t / 20); ctx.globalAlpha = al; ctx.fillStyle = 'rgba(10,8,30,.85)'; const w = banner.s.length * 5 + 10; ctx.fillRect(Math.round(W / 2 - w / 2), 14, w, 11); ctx.fillStyle = '#fff'; ctx.fillText(banner.s, Math.round(W / 2 - w / 2) + 5, 16); ctx.globalAlpha = 1; }
 
     // компактная мини-карта (раскрывается по нажатию!)
@@ -1281,6 +1433,7 @@ const City = (() => {
     ctx.drawImage(W_.mini, 0, 0, W_.mini.width, W_.mini.height, mx, my, mw, mh); ctx.globalAlpha = 1;
     for (const c of cops) { ctx.fillStyle = (tick >> 2) % 2 ? '#ff3355' : '#3399ff'; ctx.fillRect(Math.round(mx + c.x / W_.WPX * mw), Math.round(my + c.y / W_.HPX * mh), 2, 2); }
     if (waypoint) { ctx.fillStyle = '#00e5ff'; ctx.fillRect(Math.round(mx + waypoint.x / W_.WPX * mw) - 1, Math.round(my + waypoint.y / W_.HPX * mh) - 1, 2, 2); }
+    if (quest) { ctx.fillStyle = '#ff4fa0'; ctx.fillRect(Math.round(mx + quest.tx / W_.WPX * mw) - 1, Math.round(my + quest.ty / W_.HPX * mh) - 1, 3, 3); }
     if (mission && (tick >> 2) % 2) { ctx.fillStyle = '#ffd23f'; ctx.fillRect(Math.round(mx + mission.tx / W_.WPX * mw) - 1, Math.round(my + mission.ty / W_.HPX * mh) - 1, 2, 2); }
     if (v3) { const ma = City3D.cam.a, px0 = mx + me.x / W_.WPX * mw, py0 = my + me.y / W_.HPX * mh; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(px0, py0); ctx.lineTo(px0 + Math.cos(ma) * 7, py0 + Math.sin(ma) * 7); ctx.stroke(); }
     if ((tick >> 3) % 2) { ctx.fillStyle = '#ff4f9a'; ctx.fillRect(Math.round(mx + me.x / W_.WPX * mw) - 1, Math.round(my + me.y / W_.HPX * mh) - 1, 2, 2); }
@@ -1307,22 +1460,31 @@ const City = (() => {
     for (let n = 0; acc >= 16.67 && n < 6; n++) { stepAll(); acc -= 16.67; }
     const t0 = performance.now(); draw();
     // авто-экономия: если 3D в 2× тормозит, переключаемся на обычное разрешение
-    if (RES >= 2) {
+    // «Авто»: подстраиваем 3D-разрешение под производительность (в обе стороны). Фиксированные режимы не меняются никогда.
+    if (pref.res === 'auto' && view !== 'top' && state === 'play') {
       frameMs = frameMs * 0.95 + (performance.now() - t0) * 0.05;
-      if (frameMs > (RES === 3 ? 30 : 24) && ++slowN > 90) { pref.res = RES - 1; frameMs = 0; slowN = 0; try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ } resizeCv(); renderOpts(); banner = { s: 'РЕЖИМ ЭКОНОМИИ (' + pref.res + '×)', t: 150 }; }
-    } else slowN = 0;
+      if (frameMs > 22 && autoRes > 1 && ++slowN > 120) { autoRes--; slowN = 0; fastN = 0; frameMs = 12; resizeCv(); renderOpts(); }
+      else if (frameMs < 7 && autoRes < 3 && ++fastN > 900) { autoRes++; fastN = 0; slowN = 0; frameMs = 12; resizeCv(); renderOpts(); }
+      else { if (frameMs <= 22) slowN = 0; if (frameMs >= 7) fastN = 0; }
+    } else { slowN = 0; fastN = 0; }
   }
 
   // ---- тап по холсту: мини-карта, большая карта, показ кнопок в полноэкранном режиме ----
   function onLookMove(e) {
-    if (!look || look.id !== e.pointerId || view === 'top' || veh || state !== 'play' || mapOpen) return;
-    const r = cv.getBoundingClientRect(), dx = (e.clientX - look.x) / r.width * vw();
-    look.x = e.clientX;
-    if (Math.abs(e.clientX - look.x0) > 4 || look.moved) { look.moved = true; me.a += dx * 0.022; while (me.a > Math.PI) me.a -= 6.283; while (me.a < -Math.PI) me.a += 6.283; }
+    if (!look || look.id !== e.pointerId || view === 'top' || state !== 'play' || mapOpen) return;
+    if (veh && view !== 'first') return;
+    const r = cv.getBoundingClientRect(), dx = (e.clientX - look.x) / r.width * vw(), dy = (e.clientY - look.y) / r.height * vh();
+    look.x = e.clientX; look.y = e.clientY;
+    if (Math.abs(e.clientX - look.x0) > 4 || Math.abs(e.clientY - look.y0) > 4 || look.moved) {
+      look.moved = true;
+      if (veh) lookY = clamp(lookY - dx * 0.02, -2.3, 2.3);
+      else { me.a += dx * 0.022; while (me.a > Math.PI) me.a -= 6.283; while (me.a < -Math.PI) me.a += 6.283; }
+      lookP = clamp(lookP - dy * 0.006, -0.42, 0.42);
+    }
   }
   function onCanvasTap(e) {
     if (!cv || state !== 'play') return;
-    look = { id: e.pointerId, x: e.clientX, x0: e.clientX, moved: false };
+    look = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, moved: false };
     const r = cv.getBoundingClientRect(), W = vw(), H = vh();
     const cx = (e.clientX - r.left) / r.width * W, cy = (e.clientY - r.top) / r.height * H;
     if (mapOpen) {
@@ -1392,6 +1554,7 @@ const City = (() => {
     if ((e.key === 'm' || e.key === 'M' || e.key === 'ь' || e.key === 'Ь') && down && state === 'play') { mapOpen = !mapOpen; release(); e.preventDefault(); return; }
     if ((e.key === 'v' || e.key === 'V' || e.key === 'м' || e.key === 'М') && down && state === 'play') { cycleView(); e.preventDefault(); return; }
     if ((e.key === 'r' || e.key === 'R' || e.key === 'к' || e.key === 'К') && down && state === 'play') { nextRadio(); e.preventDefault(); return; }
+    if ((e.key === 'e' || e.key === 'Enter' || e.key === ' ') && down && state === 'dialog') { nextDialog(); e.preventDefault(); return; }
     if ((e.key === 'e' || e.key === 'Enter') && down) { if (state === 'play' && !mapOpen) act = true; else if (state === 'shop') closeShop(); e.preventDefault(); return; }
     if ((e.key === 'q' || e.key === 'Q') && down && state === 'play') { swap = true; e.preventDefault(); return; }
     if (down && state === 'play' && ['1', '2', '3', '4'].includes(e.key)) {
@@ -1437,12 +1600,23 @@ const City = (() => {
   const cycleView = () => setView(view === 'third' ? 'first' : view === 'first' ? 'top' : 'third');
   function renderOpts() {
     const o = document.getElementById('cityCtl');
-    if (o) o.innerHTML = `<p class="muted">Вид</p><div class="chips"><button class="btn ${view === 'third' ? 'primary' : ''}" data-act="cityView" data-v="third">🎥 От 3 лица</button><button class="btn ${view === 'first' ? 'primary' : ''}" data-act="cityView" data-v="first">👁 От 1 лица</button><button class="btn ${view === 'top' ? 'primary' : ''}" data-act="cityView" data-v="top">🗺 Сверху</button></div><p class="muted">Графика 3D</p><div class="chips"><button class="btn ${pref.res === 3 ? 'primary' : ''}" data-act="cityRes" data-v="3">💎 Ультра 3×</button><button class="btn ${pref.res === 2 ? 'primary' : ''}" data-act="cityRes" data-v="2">✨ Чёткая 2×</button><button class="btn ${pref.res !== 2 && pref.res !== 3 ? 'primary' : ''}" data-act="cityRes" data-v="1">⚡ Обычная</button></div><p class="muted">Управление</p><div class="chips"><button class="btn ${pref.ctl !== 'dpad' ? 'primary' : ''}" data-act="cityCtl" data-v="stick">🕹 Джойстик</button><button class="btn ${pref.ctl === 'dpad' ? 'primary' : ''}" data-act="cityCtl" data-v="dpad">⬛ Кнопки</button><button class="btn ${pref.drive !== 'classic' ? 'primary' : ''}" data-act="cityDrive" data-v="easy">🚗 Авто: как пешком</button><button class="btn ${pref.drive === 'classic' ? 'primary' : ''}" data-act="cityDrive" data-v="classic">🎡 Авто: руль</button><button class="btn" data-act="cityFs">⛶ Горизонтальный экран</button></div>`;
+    if (o) o.innerHTML = `<p class="muted">Вид</p><div class="chips"><button class="btn ${view === 'third' ? 'primary' : ''}" data-act="cityView" data-v="third">🎥 От 3 лица</button><button class="btn ${view === 'first' ? 'primary' : ''}" data-act="cityView" data-v="first">👁 От 1 лица</button><button class="btn ${view === 'top' ? 'primary' : ''}" data-act="cityView" data-v="top">🗺 Сверху</button></div><p class="muted">Графика 3D (сама не переключается, кроме «Авто»)</p><div class="chips">${[['auto', '🤖 Авто'], [4, '🔥 Макс 4×'], [3, '💎 Ультра 3×'], [2, '✨ Чёткая 2×'], [1, '⚡ Обычная']].map(o => `<button class="btn ${pref.res === o[0] ? 'primary' : ''}" data-act="cityRes" data-v="${o[0]}">${o[1]}</button>`).join('')}</div><p class="muted">Управление</p><div class="chips"><button class="btn ${pref.ctl !== 'dpad' ? 'primary' : ''}" data-act="cityCtl" data-v="stick">🕹 Джойстик</button><button class="btn ${pref.ctl === 'dpad' ? 'primary' : ''}" data-act="cityCtl" data-v="dpad">⬛ Кнопки</button><button class="btn ${pref.drive !== 'classic' ? 'primary' : ''}" data-act="cityDrive" data-v="easy">🚗 Авто: как пешком</button><button class="btn ${pref.drive === 'classic' ? 'primary' : ''}" data-act="cityDrive" data-v="classic">🎡 Авто: руль</button><button class="btn" data-act="cityFs">⛶ Горизонтальный экран</button></div><p class="muted">Игра</p><div class="chips"><button class="btn" data-act="citySave">💾 Сохранить</button><button class="btn" data-act="cityTitle2">🆕 Новая игра / меню</button></div>`;
   }
-  function titleScreen() {
+  function titleScreen(confirmNew) {
     state = 'title';
-    over.innerHTML = `<h3>СВОБОДНЫЙ<br>ГОРОД 4.0 · 3D</h3><p>Вид от 3 и от 1 лица — кнопка 🎥<br>28 локаций · вертолёт, танк, катера<br>Полиция ★, тюнинг, банки, дома,<br>погода, GPS-карта и 8-bit радио!</p><button class="arcbtn" data-act="cityStart">ИГРАТЬ</button>`;
+    const sv = readSave(), ch = sv && sv.story ? (sv.story.done ? 'сюжет пройден' : 'глава ' + (Math.min(sv.story.ch, CHAPTERS.length - 1) + 1) + '/' + CHAPTERS.length) : '';
+    const mins = sv ? Math.round((sv.played || 0) / 3600) : 0;
+    let btns = '<button class="arcbtn" data-act="cityStart">📖 НАЧАТЬ ИСТОРИЮ</button>';
+    if (sv) btns = `<button class="arcbtn" data-act="cityContinue">▶ ПРОДОЛЖИТЬ</button><p class="muted" style="margin:4px 0">${ch} · $${sv.money} · ${mins} мин</p>` + (confirmNew ? '<p style="color:#ff9fb0;margin:4px 0">Удалить сохранение и начать заново?</p><button class="arcbtn" data-act="cityNew" data-v="yes">ДА, НОВАЯ ИГРА</button><button class="arcbtn" data-act="cityTitle">ОТМЕНА</button>' : '<button class="arcbtn" data-act="cityNew">🆕 НОВАЯ ИГРА</button>');
+    over.innerHTML = `<h3>СВОБОДНЫЙ<br>ГОРОД 5.0</h3><p>📖 Сюжет «Кольцо на закате»<br>Огромный мир · 3D · авто-сохранение<br>Вид от 1 лица: проводи пальцем — осмотрись</p>${btns}`;
     over.hidden = false;
+  }
+  function beginGame(fresh) {
+    if (!mounted) return;
+    if (fresh) wipeSave();
+    reset(fresh); if (window.City3D) City3D.reset(); state = 'play'; over.hidden = true; K().beep(520, 0.07, 'square', 0.04, 780);
+    if (fresh) { story.intro = -1; startChapter(); } else resumeStory();
+    saveProgress();
   }
   function mount(el) {
     stop();
@@ -1466,28 +1640,35 @@ const City = (() => {
     if (peek) peek.addEventListener('pointerdown', e => { e.preventDefault(); revealFsControls(); });
     document.addEventListener('keydown', kd); document.addEventListener('keyup', ku); window.addEventListener('blur', release);
     document.addEventListener('fullscreenchange', onFsChange);
-    reset(); renderPad(); titleScreen(); mounted = true; last = 0; acc = 0; raf = requestAnimationFrame(loop);
+    reset(false); renderPad(); titleScreen(); mounted = true; last = 0; acc = 0; raf = requestAnimationFrame(loop);
   }
   function stop() {
     if (window.Music) Music.stop();
     if (fs) setFs(false);
+    if (mounted && state !== 'title') saveProgress();
     if (!mounted) return; cancelAnimationFrame(raf); raf = 0; mounted = false; release();
     document.removeEventListener('keydown', kd); document.removeEventListener('keyup', ku); window.removeEventListener('blur', release);
     document.removeEventListener('fullscreenchange', onFsChange);
   }
   return {
     mount, stop,
-    start: () => { if (!mounted) return; reset(); if (window.City3D) City3D.reset(); state = 'play'; over.hidden = true; K().beep(520, 0.07, 'square', 0.04, 780); },
+    start: () => beginGame(!readSave()),
+    cont: () => beginGame(false),
+    newGame: v => { if (readSave() && v !== 'yes') { titleScreen(true); return; } beginGame(true); },
+    title: () => titleScreen(false),
+    saveNow: () => { if (state === 'play') { saveProgress(true); } },
+    menu: () => { if (state === 'play') { saveProgress(true); release(); titleScreen(false); } },
+    next: () => nextDialog(),
     respawn: () => { if (state === 'dead') respawn(); },
     buy, closeShop,
     toggleFs: () => { if (mounted) setFs(!fs); },
     isFs: () => fs,
     exitFs: () => { if (mapOpen) { mapOpen = false; return true; } if (fs) { setFs(false); return true; } return false; },
     view: v => setView(v),
-    res: v => { pref.res = v === '1' || v === 1 ? 1 : (v === '3' || v === 3 ? 3 : 2); slowN = 0; frameMs = 0; try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ } resizeCv(); renderOpts(); },
+    res: v => { pref.res = v === 'auto' ? 'auto' : clamp(parseInt(v, 10) || 2, 1, 4); slowN = 0; fastN = 0; frameMs = 0; try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ } resizeCv(); renderOpts(); },
     ctl: v => { pref.ctl = v === 'dpad' ? 'dpad' : 'stick'; try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ } renderPad(); },
     drive: v => { pref.drive = v === 'classic' ? 'classic' : 'easy'; try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ } renderPad(); },
-    debug: () => ({ view, state, me, veh, traffic, cars, cops, ems, peds, animals, bullets, items, barrels, stats, wrecks, clock, wanted, money, mission, rampage, weather, houses, tune, world: W_, solidAt, slowAt, waterAt }),
-    debugSet: o => { Object.assign(me, o.me || {}); if (o.mission) { mission = null; startMission(o.mission); } if (o.event) { eventT = 1; mission = null; rampage = null; wanted = Math.min(wanted, 2); } if (o.heat) addHeat(o.heat); if (o.view) setView(o.view); if (o.veh !== undefined) veh = o.veh; if ('clock' in o) clock = o.clock; if ('money' in o) money = o.money; if ('wanted' in o) wanted = o.wanted; }
+    debug: () => ({ quest, story, view, state, me, veh, traffic, cars, cops, ems, peds, animals, bullets, items, barrels, stats, wrecks, clock, wanted, money, mission, rampage, weather, houses, tune, world: W_, solidAt, slowAt, waterAt }),
+    debugSet: o => { Object.assign(me, o.me || {}); if (o.me && veh) { veh.x = me.x; veh.y = me.y; } if (o.mission) { mission = null; startMission(o.mission); } if (o.event) { eventT = 1; mission = null; rampage = null; wanted = Math.min(wanted, 2); } if (o.heat) addHeat(o.heat); if (o.view) setView(o.view); if (o.veh !== undefined) veh = o.veh; if ('clock' in o) clock = o.clock; if ('money' in o) money = o.money; if ('wanted' in o) wanted = o.wanted; if (o.boom) stats.boom += o.boom; if (o.clearWanted) { wanted = 0; cops.length = 0; } if (o.giveCar) { veh = makeCar(me.x, me.y, 0, o.giveCar); } if (o.look) { lookY = o.look.y || 0; lookP = o.look.p || 0; } }
   };
 })();

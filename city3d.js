@@ -256,10 +256,11 @@ const City3D = (() => {
     lastVeh = veh;
     if (veh) camA += norm(a - camA) * (first ? 0.4 : 0.16);
     const heli = veh && veh.cls === 'heli', tank = veh && veh.cls === 'tank';
-    const k = Math.tan((first ? 70 : 66) * Math.PI / 360), pd = (W / 2) / k;
+    const lk = S.look || { y: 0, p: 0 }, fov = (first ? 70 : 66) + Math.min(14, (S.speed || 0) * 9);
+    const k = Math.tan(fov * Math.PI / 360), pd = (W / 2) / k;
     const px = veh ? veh.x : me.x, py = veh ? veh.y : me.y;
     let eh, cd, cx, cy;
-    const A = camA, dX = Math.cos(A), dY = Math.sin(A);
+    const A = camA + (first && veh ? lk.y : 0), dX = Math.cos(A), dY = Math.sin(A);
     if (first) {
       eh = heli ? 17 : veh ? (tank ? 8 : 6.2) : 8.6; cd = 0;
       eh += (veh ? 0 : Math.sin(me.ph * 1.1) * 0.35);
@@ -270,7 +271,7 @@ const City3D = (() => {
       const cdE = heli ? cd : Math.max(5, Math.min(cd, t - 2.5));
       cx = px - dX * cdE; cy = py - dY * cdE;
     }
-    const hz = first ? H * 0.5 : clamp(H * 0.8 - eh * pd / Math.max(cd, 1), H * 0.18, H * 0.56);
+    const hz = (first ? H * 0.5 : clamp(H * 0.8 - eh * pd / Math.max(cd, 1), H * 0.18, H * 0.56)) + lk.p * H * 0.9;
     cam = { x: cx, y: cy, a: A, k, pd, hz, eh, W, H, dx: dX, dy: dY, px: -dY * k, py: dX * k, r: sc0 };
     const plX = cam.px, plY = cam.py, hzI = Math.floor(hz);
 
@@ -481,6 +482,7 @@ const City3D = (() => {
       const st = clamp((S.steer || 0), -1, 1) * 0.9, wx = W / 2, wy = H - 3;
       ctx.strokeStyle = '#2a2a38'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(wx, wy, 14, 7, st, 0, TAU); ctx.stroke();
       ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(wx - 14 * Math.cos(st), wy - 14 * Math.sin(st) * 0.5); ctx.lineTo(wx + 14 * Math.cos(st), wy + 14 * Math.sin(st) * 0.5); ctx.stroke();
+      if (cls !== 'boat') { const kmh = Math.round((S.speed || 0) * 95); ctx.fillStyle = '#0a0a12'; ctx.fillRect(W - 34, H - 19, 30, 11); ctx.fillStyle = kmh > 110 ? '#ff6f6f' : '#8dff7a'; ctx.font = 'bold 8px monospace'; ctx.textBaseline = 'top'; ctx.fillText(String(kmh).padStart(3, ' ') + 'км/ч'.slice(0, 0), W - 32, H - 17); ctx.fillStyle = '#9aa'; ctx.font = '4px monospace'; ctx.fillText('KM/H', W - 15, H - 12); }
       return;
     }
     const w = me.wpn, kick = me.cd > 0 && S.firing ? 2 : 0, bob = Math.sin(me.ph * 1.1) * 1.2, bx = W - 52 - kick, by = H - 20 + Math.abs(bob) + kick;

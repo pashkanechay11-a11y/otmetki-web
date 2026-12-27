@@ -14,7 +14,7 @@ const City = (() => {
   const keys = { left: false, right: false, up: false, down: false, fire: false, boost: false, ax: 0, ay: 0 };
   let act = false, swap = false;
   let pref = { ctl: 'stick', drive: 'easy', view: 'third', res: 2, v5: 0 };
-  let RES = 1, hurtFx = 0, slowN = 0, frameMs = 0, autoRes = 2, fastN = 0, lookY = 0, lookP = 0;
+  let RES = 1, hurtFx = 0, slowN = 0, frameMs = 0, autoRes = 2, fastN = 0, lookY = 0, lookP = 0, lookIdle = 0;
   let view = 'third', look = null;
   try { Object.assign(pref, JSON.parse(localStorage.getItem('nm-city')) || {}); } catch (e) { /* пусто */ }
   if (!pref.v5) { pref.v5 = 1; pref.res = 2; } // раньше игра сама понижала качество — теперь выбор остаётся за игроком
@@ -1052,9 +1052,15 @@ const City = (() => {
     c.x += f * c.sp; if (c.x > W_.WPX + 16) c.x = -16; if (c.x < -16) c.x = W_.WPX + 16;
   }
   function stepAll() {
-    if (!look || !look.moved) { lookY *= veh ? 0.9 : 1; lookP *= 0.94; if (Math.abs(lookY) < 0.01) lookY = 0; if (Math.abs(lookP) < 0.004) lookP = 0; }
+    lookIdle++;
+    if (!look || !look.moved) { if (view === 'third' && R3().isGL) { if (lookIdle > 120) lookY *= 0.97; } else lookY *= veh ? 0.9 : 1; if (!(view === 'third' && R3().isGL && lookIdle <= 120)) lookP *= 0.94; if (Math.abs(lookY) < 0.01) lookY = 0; if (Math.abs(lookP) < 0.004) lookP = 0; }
     tick++;
     clock = (clock + 1 / 900) % 24;
+    if (tick % 30 === 0 && window.Music && state !== 'title') {
+      const nt = clock < 5.5 || clock >= 20;
+      const md = state === 'dialog' || (story && story.ch === 7 && !story.done) ? 'sc_story' : wanted >= 2 ? 'sc_chase' : nt ? 'sc_night' : veh ? 'sc_drive' : 'sc_day';
+      Music.mood(md, K().store.mute);
+    }
     if (fs && fsHideT > 0 && --fsHideT === 0) document.body.classList.add('fs-hide');
     if (state !== 'play' || mapOpen) { stepFx(); return; }
     if (me.cd > 0) me.cd--; if (me.inv > 0) me.inv--; if (hurtFx > 0) hurtFx--;
@@ -1214,14 +1220,15 @@ const City = (() => {
     const px = -Math.sin(a), py = Math.cos(a);
     ctx.beginPath(); ctx.moveTo(x + px * 2, y + py * 2); ctx.lineTo(x - px * 2, y - py * 2); ctx.lineTo(x + Math.cos(a) * len - px * w, y + Math.sin(a) * len - py * w); ctx.lineTo(x + Math.cos(a) * len + px * w, y + Math.sin(a) * len + py * w); ctx.fill(); ctx.globalAlpha = 1;
   }
+  const R3 = () => (pref.gl !== false && window.CityGL && CityGL.ok()) ? CityGL : City3D;
   function scene3() {
     const rgb = todColor(clock), dark = 1 - (rgb[0] + rgb[1] + rgb[2]) / 765;
     return { me, veh, mode: view, tick, W_, dark, clock, weather, boost: !!(veh && keys.boost && nitro > 1), hurt: hurtFx, cars, traffic, cops, ems, wrecks, peds, animals, items, barrels, bullets, fx, booms, houses, mission, waypoint,
-      firing: keys.fire, steer: veh && veh.sa !== undefined ? veh.sa : (keys.right ? 1 : 0) - (keys.left ? 1 : 0) + keys.ax, look: { y: lookY, p: lookP }, speed: veh ? Math.abs(veh.v) : 0, slip: veh ? (veh.sl || 0) : 0, pal: { burnt },
+      firing: keys.fire, quest, steer: veh && veh.sa !== undefined ? veh.sa : (keys.right ? 1 : 0) - (keys.left ? 1 : 0) + keys.ax, look: { y: lookY, p: lookP }, speed: veh ? Math.abs(veh.v) : 0, slip: veh ? (veh.sl || 0) : 0, pal: { burnt },
       D: { PED, LEG, LYING, AN, HEART: K().HEART, ITEM_ICO, POI_COL, POI_SYM } };
   }
   function edgeArrow(tx, ty, col, W, H) {
-    const c = City3D.cam, dx = tx - c.x, dy = ty - c.y, dist = Math.hypot(dx, dy);
+    const c = R3().cam, dx = tx - c.x, dy = ty - c.y, dist = Math.hypot(dx, dy);
     if (dist <= 30) return;
     let rel = Math.atan2(dy, dx) - c.a; while (rel > Math.PI) rel -= 6.283; while (rel < -Math.PI) rel += 6.283;
     if (Math.abs(rel) < 0.55) return;
@@ -1299,7 +1306,7 @@ const City = (() => {
     const sx = shake > 0 ? Math.round((Math.random() - 0.5) * shake) : 0, sy = shake > 0 ? Math.round((Math.random() - 0.5) * shake) : 0;
     const vis = (x, y) => !v3 && x - camX > -26 && x - camX < W + 26 && y - camY > -26 && y - camY < H + 26;
     ctx.save(); ctx.translate(sx, sy);
-    if (v3) { ctx.setTransform(1, 0, 0, 1, Math.round(sx * RES), Math.round(sy * RES)); City3D.render(ctx, W * RES, H * RES, scn); } else {
+    if (v3) { ctx.setTransform(1, 0, 0, 1, Math.round(sx * RES), Math.round(sy * RES)); R3().render(ctx, W * RES, H * RES, scn); } else {
     W_.canvas.draw(ctx, camX, camY, W, H, 0, 0, W, H);
 
     // точки взаимодействия
@@ -1352,12 +1359,12 @@ const City = (() => {
     ctx.restore();
 
     // день/ночь и погода
-    const rgb = todColor(clock).slice(), dark = 1 - (rgb[0] + rgb[1] + rgb[2]) / 765;
-    if (v3) for (let i = 0; i < 3; i++) rgb[i] = Math.min(255, Math.round(rgb[i] * 0.72 + 70));
-    if (dark > 0.01) {
+    const rgb = todColor(clock).slice(), dark = 1 - (rgb[0] + rgb[1] + rgb[2]) / 765, glMode = v3 && R3().isGL;
+    if (glMode) { /* ночь и свет считает сам 3D-движок */ } else if (v3) for (let i = 0; i < 3; i++) rgb[i] = Math.min(255, Math.round(rgb[i] * 0.72 + 70));
+    if (dark > 0.01 && !glMode) {
       ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = 'rgb(' + rgb.join(',') + ')'; ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = 'source-over';
       const a = clamp((dark - 0.12) / 0.45, 0, 1);
-      if (v3) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); City3D.lightPass(ctx, scn, a); ctx.restore(); }
+      if (v3) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); R3().lightPass(ctx, scn, a); ctx.restore(); }
       else if (a > 0.02) {
         ctx.globalCompositeOperation = 'lighter';
         for (const L of W_.lights) if (vis(L.x, L.y)) glow(Math.round(L.x - camX), Math.round(L.y - camY), L.r, L.c, 0.5 * a);
@@ -1391,7 +1398,7 @@ const City = (() => {
     ctx.font = 'bold 8px monospace'; ctx.textBaseline = 'top';
     for (const p of pops) {
       ctx.fillStyle = '#ffe45c';
-      if (v3) { const q = City3D.project(p.x, p.y, 13 + (40 - p.t) / 4); if (q) ctx.fillText(p.s, Math.round(q.x / RES - p.s.length * 2.5), Math.round(q.y / RES)); }
+      if (v3) { const q = R3().project(p.x, p.y, 13 + (40 - p.t) / 4); if (q) ctx.fillText(p.s, Math.round(q.x / RES - p.s.length * 2.5), Math.round(q.y / RES)); }
       else ctx.fillText(p.s, Math.round(p.x - camX) - 6, Math.round(p.y - camY - (40 - p.t) / 3));
     }
     ctx.fillStyle = 'rgba(10,8,30,.82)'; ctx.fillRect(0, 0, W, 12);
@@ -1435,7 +1442,7 @@ const City = (() => {
     if (waypoint) { ctx.fillStyle = '#00e5ff'; ctx.fillRect(Math.round(mx + waypoint.x / W_.WPX * mw) - 1, Math.round(my + waypoint.y / W_.HPX * mh) - 1, 2, 2); }
     if (quest) { ctx.fillStyle = '#ff4fa0'; ctx.fillRect(Math.round(mx + quest.tx / W_.WPX * mw) - 1, Math.round(my + quest.ty / W_.HPX * mh) - 1, 3, 3); }
     if (mission && (tick >> 2) % 2) { ctx.fillStyle = '#ffd23f'; ctx.fillRect(Math.round(mx + mission.tx / W_.WPX * mw) - 1, Math.round(my + mission.ty / W_.HPX * mh) - 1, 2, 2); }
-    if (v3) { const ma = City3D.cam.a, px0 = mx + me.x / W_.WPX * mw, py0 = my + me.y / W_.HPX * mh; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(px0, py0); ctx.lineTo(px0 + Math.cos(ma) * 7, py0 + Math.sin(ma) * 7); ctx.stroke(); }
+    if (v3) { const ma = R3().cam.a, px0 = mx + me.x / W_.WPX * mw, py0 = my + me.y / W_.HPX * mh; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(px0, py0); ctx.lineTo(px0 + Math.cos(ma) * 7, py0 + Math.sin(ma) * 7); ctx.stroke(); }
     if ((tick >> 3) % 2) { ctx.fillStyle = '#ff4f9a'; ctx.fillRect(Math.round(mx + me.x / W_.WPX * mw) - 1, Math.round(my + me.y / W_.HPX * mh) - 1, 2, 2); }
     ctx.fillStyle = 'rgba(10,8,30,.75)'; ctx.fillRect(mx, my, 9, 8); ctx.fillStyle = '#fff'; ctx.fillText('+', mx + 2, my);
 
@@ -1472,12 +1479,13 @@ const City = (() => {
   // ---- тап по холсту: мини-карта, большая карта, показ кнопок в полноэкранном режиме ----
   function onLookMove(e) {
     if (!look || look.id !== e.pointerId || view === 'top' || state !== 'play' || mapOpen) return;
-    if (veh && view !== 'first') return;
+    if (veh && view !== 'first' && !(R3().isGL)) return;
     const r = cv.getBoundingClientRect(), dx = (e.clientX - look.x) / r.width * vw(), dy = (e.clientY - look.y) / r.height * vh();
     look.x = e.clientX; look.y = e.clientY;
     if (Math.abs(e.clientX - look.x0) > 4 || Math.abs(e.clientY - look.y0) > 4 || look.moved) {
       look.moved = true;
-      if (veh) lookY = clamp(lookY - dx * 0.02, -2.3, 2.3);
+      lookIdle = 0;
+      if (veh || (view === 'third' && R3().isGL)) lookY = clamp(lookY - dx * 0.02 * (view === 'third' ? -1 : 1) * (view === 'third' ? -1 : 1), -3.14, 3.14);
       else { me.a += dx * 0.022; while (me.a > Math.PI) me.a -= 6.283; while (me.a < -Math.PI) me.a += 6.283; }
       lookP = clamp(lookP - dy * 0.006, -0.42, 0.42);
     }
@@ -1591,7 +1599,7 @@ const City = (() => {
     view = ['top', 'third', 'first'].includes(v) ? v : 'third'; pref.view = view;
     try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ }
     if (view !== 'top' && !(me.a === me.a)) me.a = 0;
-    if (window.City3D) City3D.reset();
+    if (window.City3D) City3D.reset(); if (window.CityGL && CityGL.reset) CityGL.reset();
     resizeCv();
     document.querySelectorAll('#cityPad [data-view]').forEach(b => { b.textContent = VIEW_ICO[view]; });
     renderOpts();
@@ -1600,7 +1608,7 @@ const City = (() => {
   const cycleView = () => setView(view === 'third' ? 'first' : view === 'first' ? 'top' : 'third');
   function renderOpts() {
     const o = document.getElementById('cityCtl');
-    if (o) o.innerHTML = `<p class="muted">Вид</p><div class="chips"><button class="btn ${view === 'third' ? 'primary' : ''}" data-act="cityView" data-v="third">🎥 От 3 лица</button><button class="btn ${view === 'first' ? 'primary' : ''}" data-act="cityView" data-v="first">👁 От 1 лица</button><button class="btn ${view === 'top' ? 'primary' : ''}" data-act="cityView" data-v="top">🗺 Сверху</button></div><p class="muted">Графика 3D (сама не переключается, кроме «Авто»)</p><div class="chips">${[['auto', '🤖 Авто'], [4, '🔥 Макс 4×'], [3, '💎 Ультра 3×'], [2, '✨ Чёткая 2×'], [1, '⚡ Обычная']].map(o => `<button class="btn ${pref.res === o[0] ? 'primary' : ''}" data-act="cityRes" data-v="${o[0]}">${o[1]}</button>`).join('')}</div><p class="muted">Управление</p><div class="chips"><button class="btn ${pref.ctl !== 'dpad' ? 'primary' : ''}" data-act="cityCtl" data-v="stick">🕹 Джойстик</button><button class="btn ${pref.ctl === 'dpad' ? 'primary' : ''}" data-act="cityCtl" data-v="dpad">⬛ Кнопки</button><button class="btn ${pref.drive !== 'classic' ? 'primary' : ''}" data-act="cityDrive" data-v="easy">🚗 Авто: как пешком</button><button class="btn ${pref.drive === 'classic' ? 'primary' : ''}" data-act="cityDrive" data-v="classic">🎡 Авто: руль</button><button class="btn" data-act="cityFs">⛶ Горизонтальный экран</button></div><p class="muted">Игра</p><div class="chips"><button class="btn" data-act="citySave">💾 Сохранить</button><button class="btn" data-act="cityTitle2">🆕 Новая игра / меню</button></div>`;
+    if (o) o.innerHTML = `<p class="muted">Вид</p><div class="chips"><button class="btn ${view === 'third' ? 'primary' : ''}" data-act="cityView" data-v="third">🎥 От 3 лица</button><button class="btn ${view === 'first' ? 'primary' : ''}" data-act="cityView" data-v="first">👁 От 1 лица</button><button class="btn ${view === 'top' ? 'primary' : ''}" data-act="cityView" data-v="top">🗺 Сверху</button></div><p class="muted">Движок</p><div class="chips"><button class="btn ${pref.gl !== false ? 'primary' : ''}" data-act="cityGl" data-v="1">🧊 Полное 3D</button><button class="btn ${pref.gl === false ? 'primary' : ''}" data-act="cityGl" data-v="0">🧱 Классика (лёгкая)</button></div><p class="muted">Графика 3D (сама не переключается, кроме «Авто»)</p><div class="chips">${[['auto', '🤖 Авто'], [4, '🔥 Макс 4×'], [3, '💎 Ультра 3×'], [2, '✨ Чёткая 2×'], [1, '⚡ Обычная']].map(o => `<button class="btn ${pref.res === o[0] ? 'primary' : ''}" data-act="cityRes" data-v="${o[0]}">${o[1]}</button>`).join('')}</div><p class="muted">Управление</p><div class="chips"><button class="btn ${pref.ctl !== 'dpad' ? 'primary' : ''}" data-act="cityCtl" data-v="stick">🕹 Джойстик</button><button class="btn ${pref.ctl === 'dpad' ? 'primary' : ''}" data-act="cityCtl" data-v="dpad">⬛ Кнопки</button><button class="btn ${pref.drive !== 'classic' ? 'primary' : ''}" data-act="cityDrive" data-v="easy">🚗 Авто: как пешком</button><button class="btn ${pref.drive === 'classic' ? 'primary' : ''}" data-act="cityDrive" data-v="classic">🎡 Авто: руль</button><button class="btn" data-act="cityFs">⛶ Горизонтальный экран</button></div><p class="muted">Игра</p><div class="chips"><button class="btn" data-act="citySave">💾 Сохранить</button><button class="btn" data-act="cityTitle2">🆕 Новая игра / меню</button></div>`;
   }
   function titleScreen(confirmNew) {
     state = 'title';
@@ -1614,7 +1622,7 @@ const City = (() => {
   function beginGame(fresh) {
     if (!mounted) return;
     if (fresh) wipeSave();
-    reset(fresh); if (window.City3D) City3D.reset(); state = 'play'; over.hidden = true; K().beep(520, 0.07, 'square', 0.04, 780);
+    reset(fresh); if (window.City3D) City3D.reset(); if (window.CityGL && CityGL.reset) CityGL.reset(); state = 'play'; over.hidden = true; K().beep(520, 0.07, 'square', 0.04, 780);
     if (fresh) { story.intro = -1; startChapter(); } else resumeStory();
     saveProgress();
   }
@@ -1665,6 +1673,7 @@ const City = (() => {
     isFs: () => fs,
     exitFs: () => { if (mapOpen) { mapOpen = false; return true; } if (fs) { setFs(false); return true; } return false; },
     view: v => setView(v),
+    gl: v => { pref.gl = v !== '0'; try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ } if (window.City3D) City3D.reset(); resizeCv(); renderOpts(); },
     res: v => { pref.res = v === 'auto' ? 'auto' : clamp(parseInt(v, 10) || 2, 1, 4); slowN = 0; fastN = 0; frameMs = 0; try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ } resizeCv(); renderOpts(); },
     ctl: v => { pref.ctl = v === 'dpad' ? 'dpad' : 'stick'; try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ } renderPad(); },
     drive: v => { pref.drive = v === 'classic' ? 'classic' : 'easy'; try { localStorage.setItem('nm-city', JSON.stringify(pref)); } catch (e) { /* ок */ } renderPad(); },

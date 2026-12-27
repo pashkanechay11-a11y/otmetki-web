@@ -525,5 +525,7 @@ const City3D = (() => {
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
   const reset = () => { camInit = false; };
-  return { render, project, lightPass, reset, get cam() { return cam; } };
+  // данные тайла для GL-движка: высота, тип (0 дерево, 1 барьер, 2 здание), цвет, высота из карты
+  function tileInfo(W_, mx, my) { prep(W_); const i = wallInfo(W_, mx, my); return { h: hcache[i], k: kcache[i], c: wcol[i], hm: W_.hm ? W_.hm[i] : 0 }; }
+  return { render, project, lightPass, reset, overlay, tileInfo, get cam() { return cam; } };
 })();

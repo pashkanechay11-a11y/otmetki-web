@@ -33,6 +33,31 @@ const Music = (() => {
       bas: ['C3',0,'G3',0,'Eb3',0,'Bb3',0,'Bb3',0,'F3',0,'G3',0,'D3',0, 'Ab3',0,'Eb3',0,'F3',0,'C3',0,'G3',0,'G3',0,'C3',0,'G3',0]
     }
   };
+  // Саундтрек «Свободного города»: фоновая музыка с пэдами, меняется по ситуации
+  const SCORE = {
+    sc_day: { name: 'DAYBREAK', bpm: 92, wave: 'triangle', score: 1, vol: 0.7,
+      mel: ['E5',0,0,0,'G5',0,0,'E5',0,0,'D5',0,0,0,0,0, 'C5',0,0,0,'E5',0,0,'D5',0,0,'B4',0,0,0,0,0, 'A4',0,0,0,'C5',0,0,'E5',0,0,'D5',0,0,0,0,0, 'G4',0,0,'B4',0,0,'D5',0,0,'C5',0,0,0,0,0],
+      bas: ['C3',0,0,0,'C3',0,0,0,'G3',0,0,0,'G3',0,0,0, 'A3',0,0,0,'A3',0,0,0,'E3',0,0,0,'E3',0,0,0, 'F3',0,0,0,'F3',0,0,0,'C3',0,0,0,'C3',0,0,0, 'G3',0,0,0,'G3',0,0,0,'D3',0,0,0,'G3',0,0,0],
+      pad: [['C4','E4','G4'], ['A3','C4','E4'], ['F3','A3','C4'], ['G3','B3','D4']] },
+    sc_night: { name: 'NEON NIGHT', bpm: 100, wave: 'triangle', score: 1, vol: 0.7,
+      mel: ['G4',0,0,0,'Bb4',0,0,'C5',0,0,'Eb5',0,0,0,0,0, 'D5',0,0,0,'C5',0,0,'Bb4',0,0,'G4',0,0,0,0,0, 'Ab4',0,0,0,'C5',0,0,'Eb5',0,0,'D5',0,0,0,0,0, 'F4',0,0,'Ab4',0,0,'C5',0,0,'Bb4',0,0,0,0,0],
+      bas: ['C3',0,'C3',0,'G3',0,'G3',0,'Ab3',0,'Ab3',0,'Eb3',0,'Eb3',0, 'F3',0,'F3',0,'C3',0,'C3',0,'G3',0,'G3',0,'G3',0,'D3',0, 'C3',0,'C3',0,'G3',0,'G3',0,'Ab3',0,'Ab3',0,'Eb3',0,'Eb3',0, 'F3',0,'F3',0,'C3',0,'C3',0,'G3',0,'G3',0,'D3',0,'G3',0],
+      pad: [['C4','Eb4','G4'], ['Ab3','C4','Eb4'], ['F3','Ab3','C4'], ['G3','B3','D4']] },
+    sc_drive: { name: 'OPEN ROAD', bpm: 118, wave: 'square', score: 1, vol: 0.55,
+      mel: ['E5',0,'D5',0,'C5',0,'D5',0,'E5',0,'G5',0,'E5',0,0,0, 'D5',0,'C5',0,'B4',0,'C5',0,'D5',0,'E5',0,'D5',0,0,0],
+      bas: ['A3',0,'A3',0,'A3',0,'A3',0,'F3',0,'F3',0,'F3',0,'F3',0, 'C3',0,'C3',0,'C3',0,'C3',0,'G3',0,'G3',0,'G3',0,'G3',0],
+      pad: [['A3','C4','E4'], ['C4','E4','G4']] },
+    sc_chase: { name: 'HEAT', bpm: 150, wave: 'sawtooth', score: 1, vol: 0.5,
+      mel: ['E4',0,'E4','G4',0,'E4',0,'B4','A4',0,'G4',0,'E4',0,0,0, 'D4',0,'D4','F4',0,'D4',0,'A4','G4',0,'F4',0,'D4',0,0,0],
+      bas: ['E3','E3',0,'E3','E3',0,'E3','E3','C3','C3',0,'C3','C3',0,'C3','C3', 'D3','D3',0,'D3','D3',0,'D3','D3','B3','B3',0,'B3','B3',0,'B3','B3'],
+      pad: [['E3','G3','B3'], ['D3','F3','A3']] },
+    sc_story: { name: 'SUNSET RING', bpm: 76, wave: 'triangle', score: 1, vol: 0.8,
+      mel: ['A4',0,0,0,0,0,'C5',0,0,0,'E5',0,0,0,0,0, 'D5',0,0,0,0,0,'C5',0,0,0,'B4',0,0,0,0,0, 'G4',0,0,0,0,0,'B4',0,0,0,'D5',0,0,0,0,0, 'C5',0,0,0,'B4',0,'A4',0,0,0,0,0,0,0,0,0],
+      bas: ['A3',0,0,0,'A3',0,0,0,'F3',0,0,0,'F3',0,0,0, 'G3',0,0,0,'G3',0,0,0,'E3',0,0,0,'E3',0,0,0, 'C3',0,0,0,'C3',0,0,0,'G3',0,0,0,'G3',0,0,0, 'F3',0,0,0,'E3',0,0,0,'A3',0,0,0,'A3',0,0,0],
+      pad: [['A3','C4','E4'], ['F3','A3','C4'], ['G3','B3','D4'], ['C4','E4','G4']] }
+  };
+  Object.assign(TRACKS, SCORE);
+  let override = false, scoreId = null;
   const RADIO = ['chill', 'drive', 'action', 'night', 'off'];
   let rIdx = 0;
 
@@ -53,27 +78,52 @@ const Music = (() => {
     const tr = TRACKS[cur], i = step % tr.mel.length;
     const m = tr.mel[i], b = tr.bas[i];
     const stepDur = 60 / tr.bpm / 2;
-    if (m && N[m]) tone(N[m], stepDur * 0.85, tr.wave, tr.wave === 'sawtooth' ? 0.016 : 0.022);
-    if (b && N[b]) tone(N[b], stepDur * 0.9, 'triangle', 0.028);
+    const sv = tr.vol || 1;
+    if (m && N[m]) tone(N[m], stepDur * (tr.score ? 2.2 : 0.85), tr.wave, (tr.wave === 'sawtooth' ? 0.016 : 0.022) * sv);
+    if (b && N[b]) tone(N[b], stepDur * (tr.score ? 1.6 : 0.9), 'triangle', 0.028 * sv);
+    if (tr.pad && step % 16 === 0) {
+      const ch = tr.pad[(step / 16) % tr.pad.length | 0], d = stepDur * 16 * 1.05;
+      ch.forEach(n => N[n] && pad(N[n], d, 0.012 * (tr.vol || 1)));
+    }
     step++;
   }
+  function pad(freq, dur, vol) {
+    if (!ctx || muted || document.hidden) return;
+    try {
+      if (ctx.state === 'suspended') ctx.resume();
+      const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(vol, t + dur * 0.3);
+      g.gain.linearRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(t); o.stop(t + dur + 0.05);
+    } catch (e) { /* ок */ }
+  }
   function start(id) {
-    if (!TRACKS[id]) { stop(); return; }
+    if (!TRACKS[id]) { halt(); return; }
     if (cur === id && timer) return;
-    stop();
+    halt();
     cur = id; step = 0;
     try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
     const ms = Math.round(60000 / TRACKS[id].bpm / 2);
     timer = setInterval(tickNote, ms);
   }
-  function stop() {
-    if (timer) { clearInterval(timer); timer = 0; }
-    cur = null;
+  function halt() { if (timer) { clearInterval(timer); timer = 0; } cur = null; }
+  function stop() { halt(); override = false; scoreId = null; }
+  // фоновый саундтрек по ситуации (не мешает радио/«безумию»)
+  function mood(id, isMuted) {
+    muted = !!isMuted;
+    if (override) return;
+    if (!id || !SCORE[id]) return;
+    if (scoreId === id && timer) return;
+    start(id); scoreId = id;
   }
   function play(id, isMuted) {
     muted = !!isMuted;
-    if (muted || !id || id === 'off') { stop(); cur = id === 'off' ? null : id; return; }
-    start(id);
+    override = !!(id && id !== 'off' && TRACKS[id] && !TRACKS[id].score);
+    if (muted || !id || id === 'off') { halt(); scoreId = null; cur = id === 'off' ? null : id; return; }
+    start(id); scoreId = null;
   }
   function setMute(isMuted) {
     muted = !!isMuted;
@@ -95,5 +145,5 @@ const Music = (() => {
     const id = RADIO[rIdx];
     return id === 'off' ? 'ВЫКЛ' : TRACKS[id].name;
   }
-  return { play, stop, setMute, nextRadio, playRadio, currentName };
+  return { mood, play, stop, setMute, nextRadio, playRadio, currentName };
 })();

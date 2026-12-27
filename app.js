@@ -911,6 +911,7 @@ const actions = {
   cityCtl: b => City.ctl(b.dataset.v),
   cityDrive: b => City.drive(b.dataset.v),
   cityView: b => City.view(b.dataset.v),
+  cityGl: b => City.gl(b.dataset.v),
   cityRes: b => City.res(b.dataset.v),
   cityFs: () => City.toggleFs(),
   cityBuy: b => City.buy(b.dataset.v),

@@ -500,7 +500,9 @@ function renderGames() {
   }
   if (!gameOpen) {
     const gtaHtml = `
-      <div class="game-cat">🌆 ГТА</div>
+      <div class="game-cat">🌆 ГТА и 3D</div>
+      <button class="glass card opener" data-act="openVoid"><span class="ico">📡</span>
+        <span class="grow"><strong>Голоса долины 3D</strong><small>В стиле Voices of the Void · лес, тарелки, квадроцикл, фонарик</small></span><b>›</b></button>
       <button class="glass card opener" data-act="openCity"><span class="ico">🌆</span>
         <span class="grow"><strong>Свободный город</strong><small>Открытый мир, полиция, миссии, вертолёт и танк</small></span><b>›</b></button>
       <button class="glass card opener" data-act="openArcade"><span class="ico">🚗</span>
@@ -894,11 +896,15 @@ const actions = {
   tmDismissAll: () => Timers.dismissAll(),
   tmDel: b => Timers.remove(b.dataset.id),
   openArcade: () => { arcadeOpen = true; Arcade.mount($('#page-games')); },
-  closeArcade: () => { Arcade.stop(); Snake.stop(); City.stop(); arcadeOpen = false; render(); pour(false); },
+  closeArcade: () => { Arcade.stop(); Snake.stop(); City.stop(); if (window.Void3D) Void3D.stop(); arcadeOpen = false; render(); pour(false); },
   arcStart: () => Arcade.start(),
   arcRestart: () => Arcade.restart(),
   arcPlayers: b => Arcade.setPlayers(+b.dataset.n),
   arcMute: () => Arcade.toggleMute(),
+  openVoid: () => { arcadeOpen = true; Void3D.mount($('#page-games')); },
+  voidStart: () => Void3D.start(),
+  voidFs: () => Void3D.toggleFs(),
+  voidMute: () => Void3D.toggleMute(),
   openCity: () => { arcadeOpen = true; City.mount($('#page-games')); },
   cityStart: () => City.start(),
   cityContinue: () => City.cont(),
@@ -1053,7 +1059,7 @@ function goTab(name) {
   if (name === tab) return;
   const right = Object.keys(TABS).indexOf(name) > Object.keys(TABS).indexOf(tab);
   if (!dragging) nudge(right ? -7 : 7);
-  if (arcadeOpen) { Arcade.stop(); Snake.stop(); City.stop(); arcadeOpen = false; }
+  if (arcadeOpen) { Arcade.stop(); Snake.stop(); City.stop(); if (window.Void3D) Void3D.stop(); arcadeOpen = false; }
   if (timersOpen) { timersOpen = false; Timers.unmount(); }
   Us.reset();
   gameOpen = cycleOpen = posesOpen = startOpen = false; start.picked = null; posePlay.card = null; gx.id = null; datesView = null;   // при уходе из раздела карточки закрываются
@@ -1132,7 +1138,7 @@ window.handleBack = () => {
   if (!$('#sheet').hidden) { closeSheet(); return true; }
   if (timersOpen) { actions.closeTimers(); return true; }
   if (datesView) { actions.wishBack(); return true; }
-  if (arcadeOpen) { if (City.exitFs && City.exitFs()) return true; actions.closeArcade(); return true; }
+  if (arcadeOpen) { if (City.exitFs && City.exitFs()) return true; if (window.Void3D && Void3D.exitFs()) return true; actions.closeArcade(); return true; }
   if (startOpen) { actions.closeStart(); return true; }
   if (gx.id) { actions.closeGx(); return true; }
   if (posesOpen) { actions.closePoses(); return true; }

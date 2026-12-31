@@ -903,6 +903,7 @@ const actions = {
   arcMute: () => Arcade.toggleMute(),
   openVoid: () => { arcadeOpen = true; Void3D.mount($('#page-games')); },
   voidStart: () => Void3D.start(),
+  voidNew: () => Void3D.newGame(),
   voidFs: () => Void3D.toggleFs(),
   voidMute: () => Void3D.toggleMute(),
   openCity: () => { arcadeOpen = true; City.mount($('#page-games')); },

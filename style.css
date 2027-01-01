@@ -296,7 +296,7 @@ textarea{width:100%;resize:vertical;font:inherit;color:inherit;background:rgba(v
 .shopbtn{padding:6px 6px!important;font-size:11px!important;margin:0!important;line-height:1.2}
 .shopbtn:disabled{opacity:.4}
 body.city-fs{overflow:hidden;background:#070614}
-body.city-fs .bg,body.city-fs main>header,body.city-fs #tabs,body.city-fs #cityCtl,body.city-fs .city-help{display:none!important}
+body.city-fs .bg,body.city-fs main>header,body.city-fs #upcomingBar,body.city-fs #tabs,body.city-fs #cityCtl,body.city-fs .city-help{display:none!important}
 body.city-fs main{padding:0!important;margin:0!important;max-width:none!important}
 body.city-fs #page-games{position:fixed;inset:0;z-index:80;background:#070614;padding:0!important;margin:0!important}
 body.city-fs .city-head{position:fixed;top:max(8px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));z-index:95;margin:0;gap:8px;transition:opacity .25s ease,transform .25s ease}
@@ -333,6 +333,7 @@ body.city-fs .citypad .gta-acts button.sub{width:48px;height:48px;font-size:20px
 .void-wrap{position:relative}
 .void-wrap #voidGl{image-rendering:auto!important}
 .void-wrap #voidHud{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.upcoming-card{border-color:rgba(255,228,92,.45);margin-bottom:14px}
 .city-dlg{display:flex;flex-direction:column;gap:8px;align-items:center;width:100%}
 .city-dlg .dlg-ch{font-size:11px;letter-spacing:2px;color:#ff9fd0;opacity:.85}
 .city-dlg .dlg-who{font-weight:800;font-size:13px;letter-spacing:1px}

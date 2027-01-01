@@ -15,6 +15,7 @@ const defaults = () => ({
   wishes: [],    // вишлист: { id, by, title, price, url, note, imgs }
   reserved: {},  // «подарю» — только на этом устройстве
   together: '',  // дата начала отношений (общая для пары)
+  events: [],    // события календаря: { id, date, time, title, note }
   us: Us.blank() // вкладка «Вместе»: желания, дневник, капсулы, мечты, призы
 });
 
@@ -33,6 +34,10 @@ function cleanSelf(s) {
   const out = {};
   if (s && typeof s === 'object') Object.keys(s).forEach(k => { if (/^\w+$/.test(k) && s[k] && okDate(s[k].date)) out[k] = { date: s[k].date }; });
   return out;
+}
+function cleanEvent(e) {
+  return e && /^\w+$/.test(e.id) && okDate(e.date) && typeof e.title === 'string' && e.title.trim()
+    ? { id: e.id, date: e.date, time: /^\d\d:\d\d$/.test(e.time || '') ? e.time : '09:00', title: e.title.trim().slice(0, 80), note: String(e.note || '').slice(0, 300) } : null;
 }
 // фото лежат в IndexedDB (в localStorage они не помещаются)
 const IMG = {
@@ -69,6 +74,7 @@ function normalize(d) {
     wishes: Array.isArray(d.wishes) ? d.wishes.map(cleanWish).filter(Boolean) : [],
     reserved: d.reserved && typeof d.reserved === 'object' ? d.reserved : {},
     together: okDate(d.together) ? d.together : '',
+    events: Array.isArray(d.events) ? d.events.map(cleanEvent).filter(Boolean) : [],
     us: Us.clean(d.us)
   };
 }
@@ -282,8 +288,10 @@ function renderCalendar() {
     }
     if (d === today()) cls.push('today');
     if (d === selected) cls.push('sel');
-    const dots = state.activities.filter(a => (state.log[d] || {})[a.id]).slice(0, 4)
-      .map(a => `<i class="dot" style="--c:${a.color}"></i>`).join('');
+    const evsOnDay = state.events.filter(e => e.date === d);
+    const dots = state.activities.filter(a => (state.log[d] || {})[a.id]).slice(0, evsOnDay.length ? 3 : 4)
+      .map(a => `<i class="dot" style="--c:${a.color}"></i>`).join('')
+      + (evsOnDay.length ? '<i class="dot" style="--c:#ffe45c"></i>' : '');
     cells += `<button class="${cls.join(' ')}" data-act="day" data-date="${d}">${i}<span class="marks">${dots}</span></button>`;
   }
   const day = state.log[selected] || {}, marked = state.period.includes(selected), future = selected > today();
@@ -312,11 +320,20 @@ function renderCalendar() {
         <span><i class="dot" style="--c:transparent;border:1.5px dashed #ff82a5;box-shadow:none"></i>прогноз</span>
         <span><i class="dot" style="--c:rgba(92,242,214,.35);box-shadow:none"></i>фертильные дни</span>
         <span><i class="dot" style="--c:transparent;border:1.5px solid var(--ov)"></i>овуляция</span>
+        <span><i class="dot" style="--c:#ffe45c"></i>событие</span>
         ${state.activities.map(a => `<span><i class="dot" style="--c:${a.color}"></i>${esc(a.name)}</span>`).join('')}
       </div></div>
     <div class="glass card"><h2>${nice(selected)}</h2>
       ${notes.length ? `<p class="muted">${notes.join(' · ')}</p>` : ''}
-      ${future ? '<p class="muted">Будущие дни отметить нельзя.</p>' : `
+      ${(() => {
+        const dayEvs = state.events.filter(e => e.date === selected).sort((a, b) => a.time.localeCompare(b.time));
+        return `${dayEvs.length ? dayEvs.map(ev => `<button class="row entry rowbtn" data-act="evEdit" data-id="${ev.id}">
+          <i class="dot" style="--c:#ffe45c"></i>
+          <span class="grow"><strong>${esc(ev.title)}</strong>${ev.note ? `<small class="muted" style="display:block">${esc(ev.note.slice(0, 80))}</small>` : ''}</span>
+          <span class="muted">${esc(ev.time)}</span></button>`).join('') : ''}
+          <button class="btn primary wide" style="margin-bottom:10px" data-act="evNew">📅 Добавить событие</button>`;
+      })()}
+      ${future ? '<p class="muted">Отметки за будущие дни ставить нельзя, но события добавлять можно.</p>' : `
       <button class="btn wide ${marked ? 'on' : ''}" data-act="period">${marked ? '🩸 Месячные отмечены — убрать' : '🩸 Отметить месячные'}</button>
       ${state.activities.filter(a => day[a.id]).map(a => entry(a, day[a.id], selected)).join('')}
       <div class="chips">${state.activities.map(a => `<button class="btn" data-act="add" data-id="${a.id}">+ ${esc(a.icon)} ${esc(a.name)}</button>`).join('')}</div>`}
@@ -549,6 +566,32 @@ function renderGames() {
 }
 
 const TABS = { moments: 'Моменты', calendar: 'Календарь', dates: 'Даты', us: 'Вместе', games: 'Игры', settings: 'Настройки' };
+function upcomingEvents() {
+  const now = Date.now(), tStr = today();
+  return state.events
+    .map(ev => {
+      const [hh, mm] = (ev.time || '09:00').split(':').map(Number);
+      const dt = parse(ev.date); dt.setHours(hh || 0, mm || 0, 0, 0);
+      const days = Cycle.toNum(ev.date) - Cycle.toNum(tStr);
+      return { ...ev, ts: dt.getTime(), days };
+    })
+    .filter(ev => ev.days > 0 || (ev.days === 0 && ev.ts >= now - 3600000))
+    .sort((a, b) => a.ts - b.ts);
+}
+function renderUpcomingBar() {
+  const bar = $('#upcomingBar'); if (!bar) return;
+  if (arcadeOpen || timersOpen) { bar.hidden = true; return; }
+  const list = upcomingEvents();
+  if (!list.length) { bar.hidden = true; bar.innerHTML = ''; return; }
+  const first = list[0];
+  const dayTxt = first.days === 0 ? 'Сегодня' : first.days === 1 ? 'Завтра' : `${nice(first.date)} (${when(first.days)})`;
+  bar.hidden = false;
+  bar.innerHTML = `<button class="glass card opener upcoming-card" data-act="evJump" data-date="${first.date}" data-id="${first.id}">
+    <span class="ico">📅</span>
+    <span class="grow"><strong>${esc(first.title)}</strong>
+      <small>Предстоящее: ${esc(dayTxt)} · ${esc(first.time)}${list.length > 1 ? ` · и ещё ${list.length - 1}` : ''}</small></span>
+    <b>›</b></button>`;
+}
 function render() {
   const names = TABS;
   $('#title').textContent = names[tab];
@@ -557,6 +600,7 @@ function render() {
   $('.pill').style.transform = `translateX(${Object.keys(names).indexOf(tab) * 100}%)`;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   document.documentElement.style.setProperty('--blur', state.cfg.blur + 'px');
+  renderUpcomingBar();
   ({ moments: renderMoments, calendar: renderCalendar, dates: renderDates, us: Us.render, games: renderGames, settings: renderSettings })[tab]();
 }
 
@@ -618,9 +662,21 @@ function birthdays() {
   return list.map(b => Object.assign(b, { next: Cycle.nextBirthday(b.date, today()) })).sort((a, b) => a.next.days - b.next.days);
 }
 function buildReminders() {
-  const c = state.cfg;
-  if (!c.notify || !/^\d\d:\d\d$/.test(c.notifyTime)) return [];
-  const [hh, mm] = c.notifyTime.split(':').map(Number), out = [];
+  const c = state.cfg, out = [], now = Date.now();
+  // события календаря всегда планируют уведомления (за час и в назначенное время)
+  state.events.forEach(ev => {
+    const [eh, em] = (ev.time || '09:00').split(':').map(Number);
+    const dt = parse(ev.date); dt.setHours(eh || 0, em || 0, 0, 0);
+    const ts = dt.getTime();
+    if (ts > now) {
+      out.push({ when: ts, title: '📅 ' + ev.title, text: ev.note || ('Событие на ' + ev.time) });
+    }
+    if (ts - 3600000 > now) {
+      out.push({ when: ts - 3600000, title: '⏰ Через час: ' + ev.title, text: ev.note || ('Начало в ' + ev.time) });
+    }
+  });
+  if (!c.notify || !/^\d\d:\d\d$/.test(c.notifyTime)) return out.sort((a, b) => a.when - b.when).slice(0, 60);
+  const [hh, mm] = c.notifyTime.split(':').map(Number);
   birthdays().forEach(b => {
     let from = today();
     for (let k = 0; k < 2; k++) {      // два ближайших года, чтобы напоминания жили и без открытия приложения
@@ -882,7 +938,47 @@ const actions = {
     posesOpen = true; render(); pour(true);
   },
   posesOk: () => { game.adultOk = true; closeSheet(); posesOpen = true; render(); pour(true); },
-  openTimers: () => { if (tab !== 'moments') goTab('moments'); timersOpen = true; Timers.mount($('#page-moments')); pour(true); },
+  openTimers: () => { if (tab !== 'moments') goTab('moments'); timersOpen = true; Timers.mount($('#page-moments')); renderUpcomingBar(); pour(true); },
+  evNew: () => {
+    editing = null;
+    openSheet(`<h2>Новое событие</h2>
+      <label class="field">Название<input id="evTitle" placeholder="Например: Кино, встреча, врач" maxlength="80"></label>
+      <label class="field">Дата<input id="evDate" type="date" value="${selected}"></label>
+      <label class="field">Время уведомления<input id="evTime" type="time" value="10:00"></label>
+      <label class="field">Заметка (необязательно)<textarea id="evNote" rows="2" placeholder="Адрес, детали…"></textarea></label>
+      <button class="btn primary wide" data-act="evSave">Сохранить</button>${sheetBtns()}`);
+  },
+  evEdit: b => {
+    const ev = state.events.find(x => x.id === b.dataset.id); if (!ev) return;
+    editing = ev.id;
+    openSheet(`<h2>Событие</h2>
+      <label class="field">Название<input id="evTitle" value="${esc(ev.title)}" maxlength="80"></label>
+      <label class="field">Дата<input id="evDate" type="date" value="${ev.date}"></label>
+      <label class="field">Время уведомления<input id="evTime" type="time" value="${ev.time || '09:00'}"></label>
+      <label class="field">Заметка<textarea id="evNote" rows="2">${esc(ev.note || '')}</textarea></label>
+      <button class="btn primary wide" data-act="evSave">Сохранить</button>${sheetBtns('evDel')}`);
+  },
+  evSave: () => {
+    const title = ($('#evTitle').value || '').trim(), date = $('#evDate').value, time = $('#evTime').value || '09:00', note = ($('#evNote').value || '').trim();
+    if (!title || !okDate(date)) return toast('Укажите название и дату');
+    if (editing) {
+      const ev = state.events.find(x => x.id === editing);
+      if (ev) Object.assign(ev, { title: title.slice(0, 80), date, time, note: note.slice(0, 300) });
+    } else {
+      state.events.push({ id: 'ev' + Date.now().toString(36), date, time, title: title.slice(0, 80), note: note.slice(0, 300) });
+    }
+    if (window.Android && Android.requestNotifications) Android.requestNotifications();
+    selected = date; view = parse(date);
+    closeSheet(); save(); render(); toast('Событие сохранено');
+  },
+  evDel: () => {
+    state.events = state.events.filter(x => x.id !== editing);
+    closeSheet(); save(); render(); toast('Событие удалено');
+  },
+  evJump: b => {
+    if (okDate(b.dataset.date)) { selected = b.dataset.date; view = parse(b.dataset.date); }
+    goTab('calendar');
+  },
   gamesCat: b => { gamesCat = b.dataset.v || 'all'; renderGames(); },
   checkUpdate: () => checkAppUpdate(),
   closeTimers: () => { timersOpen = false; Timers.unmount(); render(); pour(false); },
@@ -895,18 +991,18 @@ const actions = {
   tmDismiss: b => Timers.dismiss(b.dataset.id),
   tmDismissAll: () => Timers.dismissAll(),
   tmDel: b => Timers.remove(b.dataset.id),
-  openArcade: () => { arcadeOpen = true; Arcade.mount($('#page-games')); },
+  openArcade: () => { arcadeOpen = true; renderUpcomingBar(); Arcade.mount($('#page-games')); },
   closeArcade: () => { Arcade.stop(); Snake.stop(); City.stop(); if (window.Void3D) Void3D.stop(); arcadeOpen = false; render(); pour(false); },
   arcStart: () => Arcade.start(),
   arcRestart: () => Arcade.restart(),
   arcPlayers: b => Arcade.setPlayers(+b.dataset.n),
   arcMute: () => Arcade.toggleMute(),
-  openVoid: () => { arcadeOpen = true; Void3D.mount($('#page-games')); },
+  openVoid: () => { arcadeOpen = true; renderUpcomingBar(); Void3D.mount($('#page-games')); },
   voidStart: () => Void3D.start(),
   voidNew: () => Void3D.newGame(),
   voidFs: () => Void3D.toggleFs(),
   voidMute: () => Void3D.toggleMute(),
-  openCity: () => { arcadeOpen = true; City.mount($('#page-games')); },
+  openCity: () => { arcadeOpen = true; renderUpcomingBar(); City.mount($('#page-games')); },
   cityStart: () => City.start(),
   cityContinue: () => City.cont(),
   cityNew: b => City.newGame(b && b.dataset && b.dataset.v),

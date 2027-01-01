@@ -353,7 +353,8 @@ function fill(el) { el.style.setProperty('--p', (el.value - el.min) / (el.max - 
 const RELEASES_URL = 'https://github.com/pashkanechay11-a11y/Otmetki/releases';
 const RELEASES_API = 'https://api.github.com/repos/pashkanechay11-a11y/Otmetki/releases/latest';
 let updState = { status: 'idle', msg: '', url: RELEASES_URL, hasUpdate: false };
-let gamesCat = 'all';
+let gamesCat = 'all', devTaps = 0, devTapT = 0;
+const annivUnlocked = () => { try { return localStorage.getItem('nm-anniv-dev') === '1'; } catch (e) { return false; } };
 function curAppVer() {
   if (window.Android && typeof Android.appVersion === 'function') {
     try { return Android.appVersion(); } catch (e) { /* ок */ }
@@ -412,7 +413,7 @@ function renderSettings() {
       <button class="btn wide" data-act="new">➕ Новая отметка</button></div>
     ${Lock.card()}
     <div class="glass card"><h2>Обновление приложения</h2>
-      <p class="muted">Текущая версия: <strong>${esc(curAppVer())}</strong></p>
+      <p class="muted" data-act="devTap" style="user-select:none">Текущая версия: <strong>${esc(curAppVer())}</strong></p>
       ${updState.msg ? `<p class="muted" style="margin-top:6px;${updState.hasUpdate ? 'color:#ffb8d8;font-weight:600' : ''}">${esc(updState.msg)}</p>` : ''}
       ${updState.hasUpdate ? `<a class="btn primary wide" style="margin-top:10px" href="${esc(updState.url)}" target="_blank" rel="noopener noreferrer">⬇️ Открыть релизы GitHub</a>` : ''}
       <button class="btn wide" style="margin-top:8px" data-act="checkUpdate" ${updState.status === 'checking' ? 'disabled' : ''}>${updState.status === 'checking' ? '⏳ Проверка…' : '🔄 Проверить обновления'}</button>
@@ -541,12 +542,17 @@ function renderGames() {
         <span class="grow"><strong>С какой позы начнём?</strong><small>18+ · выбираете из трёх вариантов</small></span><b>›</b></button>${
       DECKS.concat(DICE).map(g => `<button class="glass card opener" data-act="openGx" data-id="${g.id}"><span class="ico">${g.ico}</span>
         <span class="grow"><strong>${esc(g.title)}</strong><small>${esc(g.sub)}${gxModes(g).includes('adult') ? (gxModes(g).length > 1 ? ' · есть 18+' : ' · 18+') : ''}</small></span><b>›</b></button>`).join('')}`;
+    const devHtml = annivUnlocked() ? `
+      <div class="game-cat">🔒 Скрытый тест (только у вас)</div>
+      <button class="glass card opener" data-act="openAnniv"><span class="ico">💌</span>
+        <span class="grow"><strong>С годовщиной, Любимая!</strong><small>Алиса &amp; Паша · главное меню и тест спрайтов</small></span><b>›</b></button>` : '';
     $('#page-games').innerHTML = `
       <div class="seg three" style="margin-bottom:14px">
         <button class="btn ${gamesCat === 'all' ? 'primary' : ''}" data-act="gamesCat" data-v="all">Все</button>
         <button class="btn ${gamesCat === 'gta' ? 'primary' : ''}" data-act="gamesCat" data-v="gta">🌆 ГТА</button>
         <button class="btn ${gamesCat === 'fav' ? 'primary' : ''}" data-act="gamesCat" data-v="fav">💖 Любимое</button>
       </div>
+      ${devHtml}
       ${gamesCat === 'fav' ? '' : gtaHtml}
       ${gamesCat === 'gta' ? '' : favHtml}`;
     return;
@@ -997,11 +1003,25 @@ const actions = {
   tmDismissAll: () => Timers.dismissAll(),
   tmDel: b => Timers.remove(b.dataset.id),
   openArcade: () => { arcadeOpen = true; renderUpcomingBar(); Arcade.mount($('#page-games')); },
-  closeArcade: () => { Arcade.stop(); Snake.stop(); City.stop(); if (window.Void3D) Void3D.stop(); arcadeOpen = false; render(); pour(false); },
+  closeArcade: () => { Arcade.stop(); Snake.stop(); City.stop(); if (window.Void3D) Void3D.stop(); if (window.Anniv) Anniv.stop(); arcadeOpen = false; render(); pour(false); },
   arcStart: () => Arcade.start(),
   arcRestart: () => Arcade.restart(),
   arcPlayers: b => Arcade.setPlayers(+b.dataset.n),
   arcMute: () => Arcade.toggleMute(),
+  openAnniv: () => { arcadeOpen = true; renderUpcomingBar(); Anniv.mount($('#page-games')); },
+  annivFs: () => Anniv.toggleFs(),
+  annivMute: () => Anniv.toggleMute(),
+  annivHideDev: () => { try { localStorage.removeItem('nm-anniv-dev'); } catch (e) {} actions.closeArcade(); toast('Игра скрыта'); },
+  devTap: () => {
+    clearTimeout(devTapT); devTaps++;
+    devTapT = setTimeout(() => { devTaps = 0; }, 1600);
+    if (devTaps >= 5) {
+      devTaps = 0;
+      const next = !annivUnlocked();
+      try { if (next) localStorage.setItem('nm-anniv-dev', '1'); else localStorage.removeItem('nm-anniv-dev'); } catch (e) {}
+      toast(next ? '🔓 Тест игры открыт в разделе «Игры»' : '🙈 Скрытая игра выключена');
+    }
+  },
   openVoid: () => { arcadeOpen = true; renderUpcomingBar(); Void3D.mount($('#page-games')); },
   voidStart: () => Void3D.start(),
   voidNew: () => Void3D.newGame(),
@@ -1161,7 +1181,7 @@ function goTab(name) {
   if (name === tab) return;
   const right = Object.keys(TABS).indexOf(name) > Object.keys(TABS).indexOf(tab);
   if (!dragging) nudge(right ? -7 : 7);
-  if (arcadeOpen) { Arcade.stop(); Snake.stop(); City.stop(); if (window.Void3D) Void3D.stop(); arcadeOpen = false; }
+  if (arcadeOpen) { Arcade.stop(); Snake.stop(); City.stop(); if (window.Void3D) Void3D.stop(); if (window.Anniv) Anniv.stop(); arcadeOpen = false; }
   if (timersOpen) { timersOpen = false; Timers.unmount(); }
   Us.reset();
   gameOpen = cycleOpen = posesOpen = startOpen = false; start.picked = null; posePlay.card = null; gx.id = null; datesView = null;   // при уходе из раздела карточки закрываются
@@ -1240,7 +1260,7 @@ window.handleBack = () => {
   if (!$('#sheet').hidden) { closeSheet(); return true; }
   if (timersOpen) { actions.closeTimers(); return true; }
   if (datesView) { actions.wishBack(); return true; }
-  if (arcadeOpen) { if (City.exitFs && City.exitFs()) return true; if (window.Void3D && Void3D.exitFs()) return true; actions.closeArcade(); return true; }
+  if (arcadeOpen) { if (City.exitFs && City.exitFs()) return true; if (window.Void3D && Void3D.exitFs()) return true; if (window.Anniv && Anniv.exitFs()) return true; actions.closeArcade(); return true; }
   if (startOpen) { actions.closeStart(); return true; }
   if (gx.id) { actions.closeGx(); return true; }
   if (posesOpen) { actions.closePoses(); return true; }

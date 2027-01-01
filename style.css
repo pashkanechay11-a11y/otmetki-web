@@ -334,6 +334,24 @@ body.city-fs .citypad .gta-acts button.sub{width:48px;height:48px;font-size:20px
 .void-wrap #voidGl{image-rendering:auto!important}
 .void-wrap #voidHud{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .upcoming-card{border-color:rgba(255,228,92,.45);margin-bottom:14px}
+.anniv-wrap{position:relative;aspect-ratio:16/9}
+.anniv-wrap canvas{width:100%;height:100%;display:block;object-fit:cover;image-rendering:pixelated}
+.anniv-ui{position:absolute;inset:0;z-index:5;display:flex;align-items:center;padding:4% 5%;pointer-events:none;font-family:ui-monospace,Menlo,Consolas,monospace}
+.anniv-menu{pointer-events:auto;max-width:54%;display:flex;flex-direction:column;gap:6px}
+.anniv-save{font-size:10px;letter-spacing:.8px;color:#ffd266;text-shadow:1px 1px 0 #000}
+.anniv-title{margin:0 0 4px;font-size:clamp(16px,4.6vw,28px);line-height:1.12;color:#ffdd78;text-shadow:2px 2px 0 #1b1024,0 0 12px rgba(255,180,70,.4)}
+.anniv-box{background:rgba(7,7,15,.88);border:2px solid #fff;box-shadow:0 6px 20px rgba(0,0,0,.6);padding:6px 8px;display:flex;flex-direction:column;gap:2px}
+.anniv-box.wide{width:min(92%,340px);padding:14px 16px}
+.anniv-box h3{margin:0 0 6px;font-size:14px;color:#ffdd78;letter-spacing:.5px}
+.anniv-sub{margin:0 0 10px;font-size:11px;line-height:1.4;color:#d6d4e8}
+.anniv-item{background:none;border:none;color:#fff;font:700 clamp(11px,2.8vw,14px) ui-monospace,Menlo,Consolas,monospace;text-align:left;padding:5px 6px;display:flex;align-items:center;gap:6px;cursor:pointer;border-radius:4px}
+.anniv-item span{width:14px;color:#ffd266;display:inline-block}
+.anniv-item:hover,.anniv-item:active,.anniv-item.active{background:rgba(255,210,102,.18);color:#ffea9e}
+.anniv-item.locked{opacity:.45;cursor:default}
+.anniv-names{font-size:10px;color:rgba(255,255,255,.72);text-shadow:1px 1px 0 #000;margin-top:2px}
+.anniv-modal{pointer-events:auto;width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:rgba(6,5,16,.55)}
+.anniv-demo-bar{pointer-events:auto;position:absolute;bottom:8px;left:10px;right:10px;display:flex;justify-content:space-between}
+.anniv-mini{background:rgba(7,7,15,.88);border:1.5px solid #fff;color:#fff;font:700 11px ui-monospace,Menlo,Consolas,monospace;padding:5px 10px;cursor:pointer}
 .city-dlg{display:flex;flex-direction:column;gap:8px;align-items:center;width:100%}
 .city-dlg .dlg-ch{font-size:11px;letter-spacing:2px;color:#ff9fd0;opacity:.85}
 .city-dlg .dlg-who{font-weight:800;font-size:13px;letter-spacing:1px}

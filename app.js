@@ -143,6 +143,7 @@ function syncItems() {
   if (IMG.ok) IMG.cache.forEach((v, k) => { if (state.wishes.some(w => w.imgs.includes(k))) m['img_' + k] = v; });
   m.cfg = jstr({ cycle: state.cfg.cycle, length: state.cfg.length, luteal: state.cfg.luteal });
   if (state.together) m.tog = jstr({ date: state.together });
+  state.events.forEach(e => m['ev_' + e.id] = jstr({ date: e.date, time: e.time, title: e.title, note: e.note }));
   Us.items(m);
   return m;
 }
@@ -184,6 +185,10 @@ function applyRemote(id, val) {
     if (typeof v === 'string' && v.length < 600000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(v)) IMG.set(key, v); else IMG.del(key);
   } else if (kind === 'tog') {
     state.together = v && okDate(v.date) ? v.date : '';
+  } else if (kind === 'ev' && /^\w+$/.test(key)) {
+    state.events = state.events.filter(e => e.id !== key);
+    const ev = v && cleanEvent({ id: key, date: v.date, time: v.time, title: v.title, note: v.note });
+    if (ev) state.events.push(ev);
   } else if (kind === 'cfg' && v) {
     const clamp = (x, a, b, d) => Number.isFinite(Number(x)) ? Math.min(b, Math.max(a, Number(x))) : d;
     state.cfg.cycle = clamp(v.cycle, 21, 45, 28); state.cfg.length = clamp(v.length, 2, 10, 5); state.cfg.luteal = clamp(v.luteal, 10, 16, 14);
